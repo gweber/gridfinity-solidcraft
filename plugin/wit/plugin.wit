@@ -385,6 +385,7 @@ world command-dialog-plugin {
 // Gridfinity: entries, its own forms filled in, and a docked panel.
 world gridfinity {
     import commands;
+    import forms;
     import log;
     import control;
     import ui;

@@ -1,0 +1,20 @@
+{
+  "entry": "bin",
+  "params": {
+    "width": 2,
+    "depth": 2,
+    "height": 6,
+    "holder": "AA batteries",
+    "holes_magnet": true,
+    "holes_screw": true
+  },
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 216531.624
+      }
+    },
+    "tolerance": 0.0001
+  }
+}

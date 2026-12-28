@@ -1,0 +1,22 @@
+{
+  "entry": "edit",
+  "design": "honeycomb-bin.sc",
+  "params": {
+    "bin": [
+      {
+        "type": "body",
+        "name": "Gridfinity bin 1x1x3 (41.5 x 41.5 x 25.1 mm)"
+      }
+    ],
+    "wall_pattern": "None"
+  },
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 5308.363
+      }
+    },
+    "tolerance": 0.0001
+  }
+}

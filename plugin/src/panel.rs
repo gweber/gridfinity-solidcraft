@@ -54,7 +54,8 @@ pub fn rows(items: &Value, bodies: Option<&[String]>) -> Vec<Row> {
         let (kind, size, height) = match entry {
             "bin" => {
                 let eco = p["inside"].as_str().is_some_and(|s| s.starts_with("Eco"));
-                let solid = p["inside"].as_str().is_some_and(|s| s.starts_with("Solid"));
+                let solid = p["inside"].as_str().is_some_and(|s| s.starts_with("Solid"))
+                    || p["holder"].as_str().is_some_and(|h| h != "None");
                 // read as when the bin is built: with "Height with decimals" ticked, `height` is the hidden field
                 let units = p.as_object().and_then(|p| crate::get_height(p).ok()).unwrap_or(3.0);
                 let kind = if eco { "Eco bin" } else if solid { "Solid bin" } else { "Bin" };
@@ -101,12 +102,17 @@ pub fn details(row: &Row, item: &Value) -> Vec<(&'static str, String)> {
     };
     let bin = item["entry"] == "bin";
     let only_bin = |v: String| if bin { v } else { String::new() };
+    let inside = match (text(&p["holder"], "None"), text(&p["wall_pattern"], "None") == "Honeycomb") {
+        (h, _) if h != "None" => format!("Holder: {h}"),
+        (_, true) => format!("{}, honeycomb walls", text(&p["inside"], "Hollow")),
+        _ => text(&p["inside"], "Hollow"),
+    };
     let compartments = format!("{} x {}", num(p, "dividers_x").unwrap_or(0.0) as i64 + 1, num(p, "dividers_y").unwrap_or(0.0) as i64 + 1);
     vec![
         ("part", row.kind.clone()),
         ("size", row.size.clone()),
         ("height", row.height.clone()),
-        ("inside", only_bin(text(&p["inside"], "Hollow"))),
+        ("inside", only_bin(inside)),
         ("compartments", only_bin(compartments)),
         ("scoop", only_bin(text(&p["inside_scoop"], "None"))),
         ("label_tab", only_bin(text(&p["inside_label_tab"], "None"))),
@@ -167,7 +173,7 @@ pub fn presets() -> Vec<(&'static str, &'static str, &'static str, Value)> {
 /// The entries the panel runs, and their effect. `panel` also has a ribbon button.
 pub fn entries() -> Vec<(&'static str, &'static str)> {
     let mut v = vec![("panel", "read"), ("panel-refresh", "read"), ("panel-select", "read"),
-                     ("panel-show", "edit"), ("panel-delete", "edit")];
+                     ("panel-show", "edit"), ("panel-edit", "read"), ("panel-delete", "edit")];
     v.extend(presets().into_iter().map(|p| (p.0, "edit")));
     v.extend([("layout-remove", "edit"), ("layout-restore", "edit"), ("settings-change", "edit")]);
     v
@@ -188,10 +194,11 @@ pub fn declarations() -> Value {
         // Select and Delete act on the row picked in the table (SolidCraft 0.53 sends it)
         json!({"widget": {"toolbar": [{"label": "Refresh", "icon": null, "entry": "panel-refresh"},
                                       {"label": "Select in model", "icon": null, "entry": "panel-show"},
+                                      {"label": "Edit part", "icon": null, "entry": "panel-edit"},
                                       {"label": "Delete part", "icon": null, "entry": "panel-delete"}]}}),
         json!({"widget": {"table": {"bind": "/parts", "row_id": "id",
             "columns": [col("name", "Name"), col("kind", "Part"), col("size", "Size"), col("height", "Height"), col("label", "Label")],
-            "select": "single", "on_select": "panel-select", "on_edit": null}}}),
+            "select": "single", "on_select": "panel-select", "on_edit": "panel-edit"}}}),
         json!({"widget": {"form": {"bind": "/details", "fields": DETAILS.iter().map(|(k, l)|
             json!({"key": k, "label": l, "kind": "text", "choices": [], "on_change": null})).collect::<Vec<_>>()}}}),
     ];
@@ -281,6 +288,10 @@ mod tests {
         assert_eq!(d.iter().find(|(k, _)| *k == "inside").unwrap().1, "Eco (thin walls, hollow feet)");
         assert_eq!(d.iter().find(|(k, _)| *k == "compartments").unwrap().1, "1 x 1");
         assert_eq!(details(&r[0], &items["Base"]).iter().find(|(k, _)| *k == "inside").unwrap().1, "");
+        // a holder fills the bin whatever Inside says, and a pattern is named with it
+        let inside = |p: Value| details(&r[0], &json!({"entry": "bin", "params": p})).into_iter().find(|(k, _)| *k == "inside").unwrap().1;
+        assert_eq!(inside(json!({"holder": "AA batteries"})), "Holder: AA batteries");
+        assert_eq!(inside(json!({"holder": "None", "wall_pattern": "Honeycomb"})), "Hollow, honeycomb walls");
     }
 
     #[test]

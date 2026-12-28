@@ -1,0 +1,19 @@
+{
+  "entry": "baseplate",
+  "design": "one-plate.sc",
+  "params": {
+    "replaces": "Gridfinity baseplate 1x1",
+    "width": 2,
+    "depth": 2,
+    "holes_magnet": false
+  },
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 7916.048
+      }
+    },
+    "tolerance": 0.0001
+  }
+}

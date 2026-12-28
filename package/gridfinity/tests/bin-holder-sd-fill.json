@@ -1,0 +1,21 @@
+{
+  "entry": "bin",
+  "params": {
+    "width": 2,
+    "depth": 1,
+    "height": 6,
+    "holder": "SD cards",
+    "inside": "Solid (for custom cutouts)",
+    "inside_fill_height": 25,
+    "stacking_lip": false
+  },
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 72663.26
+      }
+    },
+    "tolerance": 0.0001
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "entry": "bin",
+  "params": {
+    "width": 3,
+    "depth": 2,
+    "height": 6,
+    "wall_pattern": "Honeycomb"
+  },
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 66639.623
+      }
+    },
+    "tolerance": 0.0001
+  }
+}

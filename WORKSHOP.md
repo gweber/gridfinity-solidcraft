@@ -1,7 +1,7 @@
 # Gridfinity for SolidCraft
 
 Make [Gridfinity](https://gridfinity.xyz) bins, lids, baseplates and whole drawer layouts in
-SolidCraft. Fill in a form and press Run: the result is ordinary SolidCraft features in one folder in
+SolidCraft. Fill in a form and press Create: the result is ordinary SolidCraft features in one folder in
 the History bar, one undo step, and it keeps working without the plugin.
 
 ## Bins
@@ -19,6 +19,9 @@ the History bar, one undo step, and it keeps working without the plugin.
   label and depth on a raised floor.
 - **Label icons**: a screw (socket, button, countersunk, grub, wood), bolt, nut (hex, lock, square),
   washer or heat-set insert before the text, for every label or one per label: `[nut] M3`.
+- **Honeycomb walls**: hexagon holes that print without supports, for less plastic.
+- **Holders** for AA, AAA, C and D batteries, 18650 cells, CR2032, SD and microSD cards and hex bits:
+  as many pockets as fit.
 - **Lids**: flat, or stackable with a baseplate grid on top so the next bin locks onto it.
 - **Lip notches**: small ridges on the stacking lip between the cells, so smaller bins stacked on a
   bigger one don't slide.
@@ -42,9 +45,9 @@ the History bar, one undo step, and it keeps working without the plugin.
 ## In SolidCraft
 
 - Buttons in the ribbon and a **Gridfinity workspace** of its own.
-- The **Gridfinity panel** lists the parts in the design (select or delete one from there), makes
+- The **Gridfinity panel** lists the parts in the design (select, edit or delete one from there), makes
   common parts in one click and leaves cells out of a plate by clicking them.
-- Live preview while you fill in the form (without the holes, so it keeps up).
+- Live preview while you fill in the form (without magnet and screw holes, and honeycomb on one wall, so it keeps up).
 - Every size the form allows is built in one run; big parts take a while and can be cancelled.
 
 Needs SolidCraft 0.53.0 or newer. Older SolidCraft versions: see the releases on GitHub.

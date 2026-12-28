@@ -3,6 +3,7 @@
 
 pub mod drawer;
 pub mod geometry;
+pub mod holders;
 pub mod icons;
 pub mod panel;
 pub mod plate;
@@ -255,6 +256,27 @@ pub fn parse_bin(params: &Value) -> Result<BinOptions, String> {
         Some(Value::String(s)) if s.to_ascii_lowercase().starts_with("eco") => (false, true),
         _ => return Err("inside must be \"Hollow\", \"Eco (thin walls, hollow feet)\" or \"Solid (for custom cutouts)\"".into()),
     };
+    // a holder is a solid bin with pockets, whatever Inside says
+    let holder = match p.get("holder") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(s)) if s.trim().is_empty() || s.eq_ignore_ascii_case("none") => None,
+        Some(Value::String(s)) => Some(holders::Holder::find(s).ok_or(format!("Holder: nothing called \"{s}\"; choose one from the list"))?),
+        _ => return Err("Holder must be a choice from the list".into()),
+    };
+    if holder.is_some() && eco {
+        return Err("A holder is a solid bin: choose Inside \"Hollow\" or \"Solid\", or Holder \"None\".".into());
+    }
+    let solid = solid || holder.is_some();
+    let honeycomb = match p.get("wall_pattern") {
+        None | Some(Value::Null) => false,
+        Some(Value::String(s)) if s.trim().is_empty() || s.eq_ignore_ascii_case("none") => false,
+        Some(Value::String(s)) if s.eq_ignore_ascii_case("honeycomb") => true,
+        _ => return Err("Wall pattern must be \"None\" or \"Honeycomb\"".into()),
+    };
+    let hole = get_mm(p, "wall_pattern_size", 0.0, 0.0, 20.0)?;
+    if hole > 0.0 && hole < 3.0 {
+        return Err("Wall pattern hole size must be from 3 to 20 mm, or 0 for the size that fits.".into());
+    }
     // 0: the standard wall
     let wall = get_mm(p, "inside_wall", 0.0, 0.0, MAX_WALL)?;
     if wall > 0.0 && wall < MIN_WALL {
@@ -356,6 +378,10 @@ pub fn parse_bin(params: &Value) -> Result<BinOptions, String> {
         comps: vec![],
         clearance: get_mm(p, "clearance", geometry::CLEARANCE, 0.05, 0.5)?,
         half: [half_x, half_y],
+        honeycomb: None,
+        holder,
+        holder_depth: get_mm(p, "holder_depth", 0.0, 0.0, UNIT_H * MAX_UNITS as f64)?,
+        holder_gap: get_mm(p, "holder_gap", holders::GAP, 0.8, 50.0)?,
     };
     if (half_x || half_y) && !o.leave_out.is_empty() {
         return Err("A bin a half cell wider or deeper can't leave cells out: use whole cells, or leave out none".into());
@@ -382,6 +408,21 @@ pub fn parse_bin(params: &Value) -> Result<BinOptions, String> {
             return Err("A bin with cells left out has no filler: set the fillers to 0, or leave no cells out.".into());
         }
         geometry::cell_outline(nx, ny, &o.leave_out)?;
+    }
+    if let Some(h) = &o.holder {
+        if !o.leave_out.is_empty() {
+            return Err("A holder can't leave cells out: leave out none, or choose Holder \"None\".".into());
+        }
+        holders::check(&o, h)?;
+    }
+    if honeycomb {
+        if solid {
+            return Err("Wall pattern needs a hollow bin: a solid one has no thin walls.".into());
+        }
+        if !o.leave_out.is_empty() {
+            return Err("Wall pattern can't be used with cells left out: leave out none, or choose Wall pattern \"None\".".into());
+        }
+        o.honeycomb = Some(geometry::Honeycomb { one_wall: get_b(p, &["wall_pattern_preview"], false)?, ..o.fit_honeycomb(hole)? });
     }
     if o.lid != Lid::None && !lip {
         return Err("A lid sits in the stacking lip: turn Stacking lip on, or choose Lid \"None\".".into());
@@ -987,7 +1028,7 @@ pub fn planned_params(cmds: &[Value]) -> Vec<String> {
 
 /// The fields that hold a length (or a list of them) in the commands the plugin runs.
 const LENGTHS: &[&str] = &["offset", "distance", "radius", "diameter", "length", "width", "height",
-    "spacing", "spacing1", "spacing2", "translate"];
+    "spacing", "spacing1", "spacing2", "translate", "size", "web", "depth", "anchor"];
 
 /// Write a command's lengths with their unit. SolidCraft reads a bare number in these fields in the
 /// design's unit, so in a design in inches they came out 25.4 times too big beside the sketch
@@ -1246,12 +1287,18 @@ pub fn apply_edits(params: &Value, edits: &Value) -> Value {
     if let Some(v) = edits.get("inside_label_tab_width").and_then(|v| v.as_f64()).filter(|&v| v > 0.0) {
         p["inside_label_tab_width"] = json!(v);
     }
-    for key in ["inside", "inside_label_text_style", "inside_label_icon"] {
+    for key in ["inside", "inside_label_text_style", "inside_label_icon", "wall_pattern", "holder"] {
         if let Some(v) = edits.get(key).and_then(|v| v.as_str()).filter(|&v| v != KEEP) {
             p[key] = json!(v);
         }
     }
-    for key in ["magnet_diameter", "magnet_depth"] {
+    // 0 is a size of its own here: worked out from the bin
+    for key in ["wall_pattern_size", "holder_depth"] {
+        if let Some(v) = edits.get(key).and_then(|v| v.as_f64()).filter(|&v| v >= 0.0) {
+            p[key] = json!(v);
+        }
+    }
+    for key in ["magnet_diameter", "magnet_depth", "holder_gap"] {
         if let Some(v) = edits.get(key).and_then(|v| v.as_f64()).filter(|&v| v > 0.0) {
             p[key] = json!(v);
         }
@@ -1302,6 +1349,25 @@ pub fn apply_edits(params: &Value, edits: &Value) -> Value {
     p
 }
 
+/// The form that changes stored part `id`, and its fields: Edit bin with the bin picked, or a
+/// plate's own form with the plate it takes the place of.
+pub fn edit_form(id: &str, item: &Value, list: &[Value]) -> Result<(&'static str, Value), String> {
+    let params = &item["params"];
+    match item["entry"].as_str() {
+        Some("bin") => {
+            let mut f = edit_fields(&with_current_values(params, &item["parameters"], list))?;
+            f["bin"] = json!([{"type": "body", "name": id}]);
+            Ok(("edit", f))
+        }
+        Some(e @ ("baseplate" | "drawer")) => {
+            let mut f = params.clone();
+            f["replaces"] = json!(id);
+            Ok((if e == "drawer" { "drawer" } else { "baseplate" }, f))
+        }
+        _ => Err(format!("{id} has no form to change it with")),
+    }
+}
+
 /// The value an `edit` field has when it keeps what the bin has.
 pub const KEEP: &str = "Keep";
 
@@ -1311,11 +1377,13 @@ pub fn edit_keep_fields() -> Value {
            "inside_scoop": KEEP, "inside_scoop_radius": 0, "inside_label_tab": KEEP, "inside_label_tab_width": 0,
            "inside_label_text": "", "inside_label_text_style": KEEP, "inside_label_icon": KEEP, "inside_label_text_size": -1,
            "inside_label_text_height": 0, "inside_label_text_font": "", "holes_magnet": KEEP, "magnet_diameter": 0,
-           "magnet_depth": 0, "holes_screw": KEEP, "stacking_lip": KEEP, "stacking_lip_notches": KEEP})
+           "magnet_depth": 0, "holes_screw": KEEP, "stacking_lip": KEEP, "stacking_lip_notches": KEEP,
+           "wall_pattern": KEEP, "wall_pattern_size": -1, "holder": KEEP, "holder_depth": -1, "holder_gap": 0})
 }
 
 /// What a dialog's live preview builds (SolidCraft 0.52 tells a run it is one): the same part
-/// without magnet and screw holes, which are under it and take the longest to join.
+/// without magnet and screw holes, which are under it and take the longest to join, and with the
+/// wall pattern on one wall.
 pub fn preview_params(params: &Value) -> Value {
     let mut p = params.clone();
     if let Some(m) = p.as_object_mut() {
@@ -1323,6 +1391,9 @@ pub fn preview_params(params: &Value) -> Value {
             if m.contains_key(key) {
                 m.insert(key.into(), json!(false));
             }
+        }
+        if m.contains_key("wall_pattern") {
+            m.insert("wall_pattern_preview".into(), json!(true));
         }
     }
     p
@@ -1369,6 +1440,10 @@ pub fn edit_fields(params: &Value) -> Result<Value, String> {
         "holes_magnet": yes_no(o.magnets), "magnet_diameter": o.magnet[0], "magnet_depth": o.magnet[1],
         "holes_screw": yes_no(o.screws), "stacking_lip": yes_no(o.lip),
         "stacking_lip_notches": yes_no(o.lip_notches),
+        "wall_pattern": if o.honeycomb.is_some() { "Honeycomb" } else { "None" },
+        // the size asked for, not the one that fitted: a taller bin may take bigger holes
+        "wall_pattern_size": params.get("wall_pattern_size").and_then(|v| v.as_f64()).unwrap_or(0.0),
+        "holder": o.holder.map_or("None", |h| h.name), "holder_depth": o.holder_depth, "holder_gap": o.holder_gap,
     }))
 }
 
@@ -1500,6 +1575,7 @@ mod guest {
     use super::*;
     use bindings::craft::plugin::commands;
     use bindings::craft::plugin::control;
+    use bindings::craft::plugin::forms;
     use bindings::craft::plugin::types::{FieldFailure, PluginError};
     use bindings::craft::plugin::types::{Datum, Value as UiValue};
     use bindings::craft::plugin::ui::{self, ButtonSpec, Column, Declarations, DockZone, Field, FieldKind, FormSpec, Layout, Node,
@@ -1698,6 +1774,20 @@ mod guest {
         Ok(deleted)
     }
 
+    /// Makes the plate named in `replaces` again with the rest of `params`.
+    fn remake(entry: &str, mut params: Value) -> Result<String, PluginError> {
+        let invalid = invalid_in(entry);
+        let name = params.as_object_mut().and_then(|p| p.remove("replaces")).and_then(|v| v.as_str().map(String::from)).unwrap_or_default();
+        let stored = host("storage.get", json!({})).map_err(&invalid)?;
+        let item = stored["document"]["items"][name.as_str()].clone();
+        if item["entry"].as_str() != Some(entry) {
+            return Err(invalid(format!("\"{name}\" is no longer in the design: close this form and make a new one.")));
+        }
+        // check the new settings before anything is deleted
+        plan(entry, &params).map_err(&invalid)?;
+        rebuild(&name, &item, params)
+    }
+
     /// Makes stored part `name` again with `params`: its folder (sketches and features) and
     /// parameters go first, so the new one gets its name.
     fn rebuild(name: &str, item: &Value, params: Value) -> Result<String, PluginError> {
@@ -1777,6 +1867,10 @@ mod guest {
                     [geometry::r4(b[0]), geometry::r4(b[1])]])).collect::<Vec<_>>());
             }
             lift = z;
+            params["floor_z"] = json!(geometry::r4(z));
+        } else if replaces.is_some() {
+            // made again without the pick: on the floor it stood on
+            lift = params["floor_z"].as_f64().unwrap_or(0.0);
         }
         // a new bin or plate goes on a free spot, clear of what is already there
         if replaces.is_none() && matches!(entry, "bin" | "baseplate") && wants_free_spot(&params).map_err(&invalid)? {
@@ -1904,6 +1998,10 @@ mod guest {
                 }
             }
         }
+        // an open panel shows the part as it is now: a row with the old name can't be edited
+        if calls_left() >= 4 {
+            let _ = panel_refresh();
+        }
         if failing > 0 {
             reply["warning"] = json!(format!("{failing} later feature(s) used the old bin and now fail: see the timeline."));
         }
@@ -1924,9 +2022,12 @@ mod guest {
                 "panel-select" => panel_select(&params),
                 "panel-show" => panel_show(&params),
                 "panel-delete" => panel_delete(&params),
+                "panel-edit" => panel_edit(&params),
                 e if e.starts_with("quick-") => quick(e),
                 "layout-remove" | "layout-restore" => layout(&entry, &params),
                 "settings-change" => settings_change(&params),
+                // the form of a plate opened from the panel: made again in its place
+                "baseplate" | "drawer" if params["replaces"].is_string() => remake(&entry, params),
                 _ => build(&entry, params, None, 0),
             }
         }
@@ -2007,6 +2108,16 @@ mod guest {
             .map(|b| json!({"type": "body", "name": b})).collect();
         host("select.set", json!({"items": bodies})).map_err(invalid_in("panel"))?;
         Ok(json!({"selected": bodies.len()}).to_string())
+    }
+
+    /// Edit part, or a double click on its row: its own form, filled in with what it has.
+    fn panel_edit(event: &Value) -> Result<String, PluginError> {
+        let Some((id, item)) = picked_part(event)? else { return Ok("{}".into()) };
+        let list = host("parameters.list", json!({"filter": "user"})).ok()
+            .and_then(|l| l["parameters"].as_array().cloned()).unwrap_or_default();
+        let (entry, form) = edit_form(&id, &item, &list).map_err(invalid_in("panel"))?;
+        forms::open(entry, &form.to_string())?;
+        Ok(json!({"form": entry}).to_string())
     }
 
     /// Delete part: its folder in the timeline, its parameters and its stored settings, as one
@@ -2118,9 +2229,7 @@ mod guest {
         if right.is_finite() {
             params["position_x"] = json!(((right + 10.0) * 10.0).round() / 10.0);
         }
-        let reply = build(what, params, None, 0)?;
-        let _ = panel_refresh();
-        Ok(reply)
+        build(what, params, None, 0)
     }
 
     fn st(v: &Value) -> String {
@@ -2293,6 +2402,83 @@ mod tests {
         run.record(&json!({"command": "solid.extrude", "params": {}}), &json!({"result": {"feature": 2}}));
         run.record(&json!({"command": "parameters.add", "params": {}}), &json!({"name": "Height_units"}));
         assert_eq!(run.features, vec![json!(1), json!(2)]);
+    }
+
+    /// The rectangles and cell grids of a plan's honeycomb, by wall.
+    fn honeycomb(p: Value) -> Vec<(String, usize, Value)> {
+        let (_, c) = plan("bin", &p).unwrap();
+        let mut v = Vec::new();
+        for (i, g) in c.iter().enumerate().filter(|(_, g)| g["command"] == "solid.cell_grid") {
+            let name = g["params"]["name"].as_str().unwrap();
+            let start = c.iter().position(|s| s["command"] == "sketch.create" && s["params"]["name"] == name).unwrap();
+            v.push((name.rsplit("Honeycomb ").next().unwrap().to_string(), i - start - 2, g["params"].clone()));
+        }
+        v
+    }
+
+    #[test]
+    fn honeycomb_walls() {
+        // off by default; on: a grid in each wall, as deep as the wall
+        assert!(honeycomb(json!({"width": 2})).is_empty());
+        let on = |more: Value| { let mut p = json!({"width": 3, "depth": 2, "height": 6, "wall_pattern": "Honeycomb"}); p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone()); p };
+        let v = honeycomb(on(json!({})));
+        assert_eq!(v.iter().map(|w| (w.0.as_str(), w.1)).collect::<Vec<_>>(), [("front", 1), ("back", 1), ("left", 1), ("right", 1)]);
+        assert_eq!((v[0].2["size"].as_f64(), v[0].2["depth"].as_f64()), (Some(8.0), Some(1.15)));
+        // a preview shows one wall
+        assert_eq!(honeycomb(preview_params(&on(json!({})))).len(), 1);
+        // a divider splits the walls it meets, and only those
+        let v = honeycomb(on(json!({"dividers_x": 2})));
+        assert_eq!(v.iter().map(|w| w.1).collect::<Vec<_>>(), [3, 3, 1, 1]);
+        // smaller holes in a low bin
+        let low = honeycomb(on(json!({"height": 3})));
+        assert!(low[0].2["size"].as_f64().unwrap() < 8.0);
+        assert!(parse_bin(&on(json!({"height": 3, "wall_pattern_size": 15}))).unwrap_err().contains("no room"));
+        // the height parameter still drives the whole bin, holes included
+        let (_, c) = plan("bin", &on(json!({"inside_scoop": "Auto", "inside_label_tab": "For sticker"}))).unwrap();
+        assert_eq!(c[0]["params"]["name"], "Height_units");
+        assert!(c.iter().any(|g| g["command"] == "solid.cell_grid" && g["params"]["anchor"][2].is_string()));
+        for bad in [json!({"inside": "Solid"}), json!({"leave_out": "1-1"}), json!({"wall_pattern_size": 1}), json!({"wall_pattern": "Stars"})] {
+            assert!(parse_bin(&on(bad)).is_err());
+        }
+        assert!(parse_bin(&json!({"width": 10, "depth": 1, "height": 20, "wall_pattern": "Honeycomb", "wall_pattern_size": 3})).unwrap_err().contains("1000"));
+    }
+
+    #[test]
+    fn holders_fill_a_solid_bin_with_pockets() {
+        let o = parse_bin(&json!({"width": 2, "depth": 1, "height": 6, "holder": "AA batteries"})).unwrap();
+        assert!(o.solid);
+        assert_eq!(holders::check(&o, &o.holder.unwrap()), Ok(8)); // 4 x 2
+        for h in holders::HOLDERS {
+            let p = json!({"width": 2, "depth": 2, "height": 6, "holder": h.name, "holes_screw": true});
+            let (_, c) = plan("bin", &p).unwrap();
+            let i = c.iter().position(|s| s["params"]["name"].as_str().is_some_and(|n| n.ends_with("Holder pockets"))).unwrap();
+            assert_eq!(c[i + 2]["command"], "@pattern", "{}", h.name);
+        }
+        assert!(parse_bin(&json!({"holder": "D batteries", "height": 6})).unwrap_err().contains("bigger bin"));
+        assert!(parse_bin(&json!({"holder": "AA batteries", "height": 3, "holder_depth": 30})).unwrap_err().contains("at most"));
+        assert!(parse_bin(&json!({"holder": "AA batteries", "inside": "Eco"})).is_err());
+        assert!(parse_bin(&json!({"holder": "Bananas"})).is_err());
+        assert!(parse_bin(&json!({"width": 10, "depth": 10, "holder": "microSD cards"})).unwrap_err().contains("500"));
+    }
+
+    #[test]
+    fn edit_keeps_and_changes_honeycomb_and_holder() {
+        for p in [json!({"width": 2, "height": 6, "wall_pattern": "Honeycomb", "wall_pattern_size": 6}),
+                  json!({"width": 2, "height": 6, "holder": "SD cards", "holder_depth": 10, "holder_gap": 3})] {
+            let was = parse_bin(&p).unwrap();
+            assert_eq!(parse_bin(&apply_edits(&p, &edit_keep_fields())).unwrap(), was);
+            assert_eq!(parse_bin(&apply_edits(&p, &edit_fields(&p).unwrap())).unwrap(), was);
+            assert_eq!(parse_bin(&apply_edits(&p, &json!({"wall_pattern": "None", "holder": "None"}))).unwrap().honeycomb, None);
+        }
+    }
+
+    #[test]
+    fn the_panel_opens_each_part_in_its_form() {
+        let (e, f) = edit_form("My bin", &json!({"entry": "bin", "params": {"width": 2}, "parameters": {}}), &[]).unwrap();
+        assert_eq!((e, &f["bin"][0]["name"], &f["cells_x"]), ("edit", &json!("My bin"), &json!(2)));
+        let (e, f) = edit_form("Plate", &json!({"entry": "baseplate", "params": {"width": 4}}), &[]).unwrap();
+        assert_eq!((e, &f["replaces"], &f["width"]), ("baseplate", &json!("Plate"), &json!(4)));
+        assert!(edit_form("X", &json!({}), &[]).is_err());
     }
 
     /// #29: in a design in inches SolidCraft reads a bare number as inches in some fields and as

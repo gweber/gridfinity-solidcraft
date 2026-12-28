@@ -75,6 +75,20 @@ one undo step, editable afterwards, and they keep working without the plugin.
 
   ![A 1 × 2 bin stacked on the end of a 3 × 2 bin with lip notches](docs/images/bin-lip-notches.png)
 - **Edit bin**: click a bin, and the dialog shows its settings to change (see [Edit bin](#edit-bin)).
+- **Honeycomb walls** (`wall_pattern`: "Honeycomb"): hexagon holes through the outer walls, for less
+  plastic and a look inside. They stand on a corner, so they print without supports, with 1.6 mm
+  between them, and only whole holes are made: clear of the stacking lip, the corners, a scoop, a
+  label tab and the walls between compartments. The holes are 3 to 8 mm across the flats, the
+  biggest that fits, unless you set **Hole size** (`wall_pattern_size`, 3–20 mm). It works on hollow and
+  eco bins, not on solid ones or ones with cells left out. The live preview shows them on one wall.
+- **Holders** (`holder`): a solid bin with a pocket for each AA, AAA, C or D battery, 18650 cell,
+  CR2032, SD or microSD card or 1/4 in hex bit, as many as fit. The pockets have a little room to lift
+  things out; **Pocket depth** (`holder_depth`) and **Between pockets** (`holder_gap`, 2 mm)
+  can be changed, and with Inside "Solid" and a Fill height the pockets start at the fill (#13).
+
+  | A 3 × 2 × 6 bin with honeycomb walls | A holder for AA batteries |
+  |---|---|
+  | ![Honeycomb bin](docs/images/bin-honeycomb.png) | ![AA battery holder](docs/images/bin-holder-aa.png) |
 - **Lids** (`lid`: "None", "Flat" or "Stackable"): a lid made beside the bin, ready to print. Its
   plug is shaped like the inside of the stacking lip, a little smaller (`lid_fit`, 0.15 mm on each
   side by default, where a stacked bin has 0.25), so it sits in the lip and stays on by friction;
@@ -95,7 +109,7 @@ one undo step, editable afterwards, and they keep working without the plugin.
   flush with the tab, for a flat two-colour label (`inside_label_text_style`: "Raised" or "Flush
   (inlaid)"), by `inside_label_text_height` (0.4 mm by default, so one or two layers). The size
   (`inside_label_text_size`, capital height) is picked to fit the tab unless you set it, and
-  `inside_label_text_font` takes any installed font (empty: SolidCraft's built-in one). The text
+  `inside_label_text_font` takes any installed font, picked from a list (empty: SolidCraft's built-in one). The text
   fields only show, and are only used, with Label tab "Printed text".
   Each label becomes a **text parameter** (`Label_1`, `Label_2`, …, `Bin2_Label_1` for the next
   bin): change it in **Parameters** and the label follows, without running the plugin again. The
@@ -340,22 +354,22 @@ Dimensions follow the Gridfinity spec as implemented in gridfinity-rebuilt-opens
 ([research/SPEC.md](research/SPEC.md)). Every shape was checked by exporting STL from SolidCraft and
 measuring its cross-sections. Not yet printed: please report how it fits.
 
-> Status: 1.7.8. Needs SolidCraft 0.53.0 or newer: the panel's Select and Delete buttons act on the
+> Status: 1.8.0. Needs SolidCraft 0.53.0 or newer: the panel's Select and Delete buttons act on the
 > row picked in its table, which 0.53 sends, and 0.53 keeps the panel's own buttons out of the
 > Plugins group. For SolidCraft 0.52 use [1.7.2](../../releases/tag/v1.7.2); for 0.50 or 0.51,
 > [1.7.1](../../releases/tag/v1.7.1); for 0.49.1, [1.7.0](../../releases/tag/v1.7.0).
-> Tested with SolidCraft 0.53.0 and 0.75.0 through scripts/`solidcraft-cli`, and with 0.53.0 in the
-> desktop app's plugin dialog. SolidCraft's plugin runtime is itself experimental, so other versions may refuse the
+> Tested with SolidCraft 0.53.0 and 0.75.0 through scripts/`solidcraft-cli`, and with 0.75.0 in the
+> desktop app's plugin dialog and panel. SolidCraft's plugin runtime is itself experimental, so other versions may refuse the
 > package. For SolidCraft 0.46.2 or 0.47, use [Gridfinity 1.5.0](../../releases/tag/v1.5.0); for 0.45, use
 > [Gridfinity 1.4.1](../../releases/tag/v1.4.1); for 0.43 or 0.44,
 > [Gridfinity 1.3.1](../../releases/tag/v1.3.1).
 
 ## Install
-Download `gridfinity-1.7.8.zip` from the [latest release](../../releases/latest), then in SolidCraft:
+Download `gridfinity-1.8.0.zip` from the [latest release](../../releases/latest), then in SolidCraft:
 **Plugins › Install plugin…** (or **Preferences › Plugins**) and pick the zip. From a script:
 
 ```json
-{"commands": [{"command": "plugin.install", "params": {"path": "gridfinity-1.7.8.zip"}}]}
+{"commands": [{"command": "plugin.install", "params": {"path": "gridfinity-1.8.0.zip"}}]}
 ```
 
 Add `"replace": true` to update an installed version. You can also unpack the zip into
@@ -365,7 +379,7 @@ Add `"replace": true` to update an installed version. You can also unpack the zi
 ## Use it in SolidCraft
 Press **Bin**, **Base plate**, **Drawer plate** or **Edit bin** in the Plugins part of the Model ribbon
 (SolidCraft 0.44), or open **Plugins › Gridfinity › Gridfinity bin…**, **Gridfinity baseplate…** or
-**Gridfinity drawer baseplate…**. Fill in the form and press **Run**. Open a design first: from
+**Gridfinity drawer baseplate…**. Fill in the form and press **Create bin** (or **Create base plate**, …; **Run** in older SolidCraft). Open a design first: from
 the start page the form opens behind it (press Esc to see it). The result is ordinary features in
 the History bar, in one folder named like the body (open the folder to edit a single step).
 
@@ -384,7 +398,7 @@ The bin form shows under **Height** how big the bin comes out, outside and with 
 can't be made, it says why there instead.
 
 The form's live preview leaves out the magnet and screw holes, which are under the part and take
-the longest to build, so it keeps up while you change the fields; **Run** makes them as asked.
+the longest to build, so it keeps up while you change the fields; **Create bin** makes them as asked.
 
 ### The Gridfinity workspace
 Gridfinity has a workspace of its own beside Design and Render (pick it in the workspace switcher
@@ -400,7 +414,7 @@ other workspaces keep their buttons as before.
 ### Edit bin
 **Edit bin** changes a bin the plugin made. Press it and click the bin: the fields fill in with the
 bin's own size and settings, so change only what should change. A field you have changed is not
-filled in again. In a script, a field left out or at **Keep** (0 or -1 for numbers) keeps the bin's own value. Run
+filled in again. In a script, a field left out or at **Keep** (0 or -1 for numbers) keeps the bin's own value. **Change bin**
 removes the old bin (its folder in the History bar and its parameters) and makes it again in the same
 place, with the same name, or the new automatic name with the new size. A height or label text
 changed in **Parameters** since is kept too. Label text: leave it empty to keep the texts, or type
@@ -443,9 +457,11 @@ Gridfinity › Gridfinity panel…**) and **Run**; it docks at the bottom of the
 
 - **Parts**: every part the plugin made in the design and still there, with its size, height and
   label. Click a row for all its settings. **Select in model** selects the part's bodies (a bin's
-  label and lid, a drawer's pieces too); **Delete part** removes the part with its timeline folder,
-  parameters and stored settings, in one undo step. **Refresh** reads the design again after a
-  change.
+  label and lid, a drawer's pieces too); **Edit part**, or a double click on the picked row, opens the
+  part's form filled in with its settings, and **Apply** makes it again in the same place (a base plate
+  or drawer plate too); **Delete part** removes the part with its timeline folder,
+  parameters and stored settings, in one undo step. The list follows what the
+  plugin makes; **Refresh** reads the design again after another change, such as an undo.
 - **Quick**: one click makes a common part beside what is already in the design: a 1 × 1 × 6 bin,
   a 2 × 1 × 6 bin with a scoop and a sticker tab, a 2 × 2 × 6 bin in four compartments, an eco bin
   3 × 1 × 3 and a 4 × 4 base plate.
@@ -462,10 +478,6 @@ Gridfinity › Gridfinity panel…**) and **Run**; it docks at the bottom of the
 | Quick | Settings |
 |---|---|
 | ![The panel's Quick tab](docs/images/panel-quick.png) | ![The panel's Settings tab](docs/images/panel-settings.png) |
-
-A panel can't open the plugin's own forms or tell its buttons which row is picked yet, so a bin is
-still changed with **Edit bin** in the ribbon
-([SolidCraft #21538](https://github.com/tangency-labs/solidcraft/issues/21538)).
 
 ## Run from a script
 SolidCraft runs plugin code only when you ask: inspect the package to get its approval hash, then
@@ -504,7 +516,7 @@ them (SolidCraft's kernel can't taper profiles that touch).
 ## Layout
 - `plugin/` the Rust plugin: `src/geometry.rs` bins and shared shapes, `src/plate.rs` baseplates
   (and why they are built row by row), `src/drawer.rs` splitting a drawer into pieces, `src/lib.rs`
-  the entries and the runner, `src/panel.rs` the docked panel (`cargo run --example panel_ui`
+  the entries and the runner, `src/holders.rs` the pockets for batteries, cards and bits, `src/panel.rs` the docked panel (`cargo run --example panel_ui`
   prints its declarations for `plugin.json`); `cargo run --example plan -- drawer '{...}'` prints a plan's commands
 - `gen/gridfinity.py` the reference generator (writes SolidCraft command scripts; `gen/reference/`
   holds its output); `gen/volumes.json` the volumes SolidCraft measured for the plugin's shapes,
