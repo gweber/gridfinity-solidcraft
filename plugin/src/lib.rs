@@ -985,6 +985,31 @@ pub fn planned_params(cmds: &[Value]) -> Vec<String> {
         .filter_map(|c| c["params"]["name"].as_str().map(String::from)).collect()
 }
 
+/// The fields that hold a length (or a list of them) in the commands the plugin runs.
+const LENGTHS: &[&str] = &["offset", "distance", "radius", "diameter", "length", "width", "height",
+    "spacing", "spacing1", "spacing2", "translate"];
+
+/// Write a command's lengths with their unit. SolidCraft reads a bare number in these fields in the
+/// design's unit, so in a design in inches they came out 25.4 times too big beside the sketch
+/// points, which are always mm (#29). A text's height is always mm too.
+fn in_mm(command: &str, params: &mut Value) {
+    fn unit(v: &mut Value) {
+        match v {
+            Value::Number(n) => *v = json!(format!("{} mm", n.as_f64().unwrap_or(0.0))),
+            Value::Array(x) => x.iter_mut().for_each(unit),
+            _ => {}
+        }
+    }
+    if command == "sketch.text" {
+        return;
+    }
+    for key in LENGTHS {
+        if let Some(v) = params.get_mut(*key) {
+            unit(v);
+        }
+    }
+}
+
 impl Runner {
     /// Give the plan's parameters names no parameter in the design has yet: Label_1, Label_2,
     /// ... for the first bin, Bin2_Label_1, ... for the next.
@@ -1015,7 +1040,9 @@ impl Runner {
     pub fn prepare(&self, c: &Value) -> (String, Value) {
         let name = c["command"].as_str().unwrap_or_default();
         if name == "@pattern" {
-            return ("sketch.pattern.rectangular".into(), pattern_args(&c["params"], &self.drawn));
+            let mut p = pattern_args(&c["params"], &self.drawn);
+            in_mm(name, &mut p);
+            return ("sketch.pattern.rectangular".into(), p);
         }
         let mut p = c["params"].clone();
         if let Some(o) = p.as_object_mut() {
@@ -1064,6 +1091,7 @@ impl Runner {
                 p["sketch"] = id.clone();
             }
         }
+        in_mm(name, &mut p);
         (name.to_string(), p)
     }
 
@@ -1832,7 +1860,9 @@ mod guest {
             let list = host("model.body_features", json!({})).map_err(&invalid)?;
             let made: Vec<&str> = list["bodies"].as_array().into_iter().flatten()
                 .filter_map(|b| b["body"].as_str()).filter(|b| !existing.iter().any(|e| e == b)).collect();
-            let reply = host("solid.move", json!({"bodies": made, "translate": [0.0, 0.0, lift]})).map_err(&invalid)?;
+            let mut args = json!({"bodies": made, "translate": [0.0, 0.0, lift]});
+            in_mm("solid.move", &mut args);
+            let reply = host("solid.move", args).map_err(&invalid)?;
             if let Some(f) = reply.get("feature") {
                 run.features.push(f.clone());
             }
@@ -2263,6 +2293,27 @@ mod tests {
         run.record(&json!({"command": "solid.extrude", "params": {}}), &json!({"result": {"feature": 2}}));
         run.record(&json!({"command": "parameters.add", "params": {}}), &json!({"name": "Height_units"}));
         assert_eq!(run.features, vec![json!(1), json!(2)]);
+    }
+
+    /// #29: in a design in inches SolidCraft reads a bare number as inches in some fields and as
+    /// mm in others, so every length the plugin sends says mm.
+    #[test]
+    fn lengths_are_sent_in_mm() {
+        let run = Runner::default();
+        for (entry, p) in [("bin", json!({"width": 2, "depth": 2, "holes_magnet": true, "dividers_x": 1, "lid": "Stackable"})),
+            ("baseplate", json!({"width": 3, "depth": 2, "holes_screw": true})), ("drawer", json!({"drawer_width": 400, "drawer_depth": 300}))] {
+            for c in plan(entry, &p).unwrap().1 {
+                let (name, args) = run.prepare(&c);
+                for key in LENGTHS {
+                    assert!(!args[*key].is_number() || name == "sketch.text", "{entry}: {name} {key} {}", args[*key]);
+                }
+            }
+        }
+        let c = json!({"command": "solid.move", "params": {"bodies": ["a"], "translate": [1.5, 0.0, -2]}});
+        assert_eq!(run.prepare(&c).1["translate"], json!(["1.5 mm", "0 mm", "-2 mm"]));
+        let c = json!({"command": "@pattern", "params": {"count": 2, "spacing": 42.0}});
+        assert_eq!(run.prepare(&c).1["spacing"], "42 mm");
+        assert_eq!(run.prepare(&c).1["count"], 2);
     }
 
     #[test]

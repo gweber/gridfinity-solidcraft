@@ -1,0 +1,20 @@
+{
+  "entry": "baseplate",
+  "design": "inches.sc",
+  "params": {
+    "width": 2,
+    "depth": 2,
+    "holes_screw": true,
+    "grid": "42 mm (full)",
+    "bottom": "Solid"
+  },
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 25805.714
+      }
+    },
+    "tolerance": 0.0001
+  }
+}
