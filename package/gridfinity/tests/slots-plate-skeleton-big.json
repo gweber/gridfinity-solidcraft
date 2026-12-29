@@ -1,0 +1,21 @@
+{
+  "entry": "baseplate",
+  "params": {
+    "width": 2,
+    "depth": 1,
+    "bottom": "Skeletonized (less plastic)",
+    "magnet_diameter": 8,
+    "magnet_depth": 3,
+    "holes_magnet": true,
+    "magnet_style": "Slots (snap in, no glue)"
+  },
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 8556.875
+      }
+    },
+    "tolerance": 0.0001
+  }
+}

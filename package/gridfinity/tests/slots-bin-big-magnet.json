@@ -1,0 +1,21 @@
+{
+  "entry": "bin",
+  "params": {
+    "width": 1,
+    "depth": 1,
+    "height": 3,
+    "magnet_diameter": 8,
+    "magnet_depth": 4,
+    "holes_magnet": true,
+    "magnet_style": "Slots (snap in, no glue)"
+  },
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 10810.007
+      }
+    },
+    "tolerance": 0.0001
+  }
+}

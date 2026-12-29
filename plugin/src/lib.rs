@@ -356,6 +356,7 @@ pub fn parse_bin(params: &Value) -> Result<BinOptions, String> {
         sized_units: units,
         magnets: get_b(p, &["holes_magnet", "magnets"], false)?,
         magnet: get_magnet(p)?,
+        slots: get_slots(p)?,
         screws: get_b(p, &["holes_screw", "screws"], false)?,
         div_x: get_u(p, "dividers_x", 0, 0, MAX_DIVIDERS)?,
         div_y: get_u(p, "dividers_y", 0, 0, MAX_DIVIDERS)?,
@@ -413,6 +414,9 @@ pub fn parse_bin(params: &Value) -> Result<BinOptions, String> {
         holder_depth: get_mm(p, "holder_depth", 0.0, 0.0, UNIT_H * MAX_UNITS as f64)?,
         holder_gap: get_mm(p, "holder_gap", holders::GAP, 0.8, 50.0)?,
     };
+    if (half_x || half_y) && o.slots {
+        return Err("Magnet slots need whole cells: make the bin 1, 2, 3 ... cells, or choose Magnets go in \"Holes\".".into());
+    }
     if (half_x || half_y) && !o.leave_out.is_empty() {
         return Err("A bin a half cell wider or deeper can't leave cells out: use whole cells, or leave out none".into());
     }
@@ -594,6 +598,31 @@ fn get_plate_holes(p: &Map<String, Value>, open: bool) -> Result<(bool, bool), S
     Ok((magnets, screws))
 }
 
+/// The magnet slots as the forms name them, and the open holes.
+pub const HOLES_STYLE: &str = "Holes";
+pub const SLOTS_STYLE: &str = "Slots (snap in, no glue)";
+
+/// Whether the magnets go into slots. A slot needs room beside the magnet: a cell of 42 mm or more,
+/// and no screw hole in the same spot.
+fn get_slots(p: &Map<String, Value>) -> Result<bool, String> {
+    let slots = match p.get("magnet_style") {
+        None | Some(Value::Null) => false,
+        Some(Value::String(s)) if s.to_ascii_lowercase().starts_with("hole") => false,
+        Some(Value::String(s)) if s.to_ascii_lowercase().starts_with("slot") => true,
+        _ => return Err(format!("Magnets go in must be \"{HOLES_STYLE}\" or \"{SLOTS_STYLE}\"")),
+    };
+    if !slots || !get_b(p, &["holes_magnet", "magnets"], false)? {
+        return Ok(false);
+    }
+    if get_pitch(p)?.iter().any(|&s| s < geometry::PITCH) {
+        return Err("Magnet slots need cells of 42 mm or more: use the 42 mm grid, or choose Magnets go in \"Holes\".".into());
+    }
+    if get_b(p, &["holes_screw", "screws"], false)? {
+        return Err("Magnet slots take the place of the screw holes: turn Screw holes off, or choose Magnets go in \"Holes\".".into());
+    }
+    Ok(true)
+}
+
 /// The magnet holes' diameter and depth: 6.5 x 2.4 mm for 6 x 2 mm magnets unless set, for
 /// magnets that come a little bigger or smaller. At most 8 mm across, so a bin's foot keeps a
 /// wall beside the hole.
@@ -658,6 +687,7 @@ pub fn parse_baseplate(params: &Value) -> Result<BaseplateOptions, String> {
         skeleton,
         magnets,
         magnet: get_magnet(p)?,
+        slots: get_slots(p)?,
         screws,
         filler: [
             get_mm(p, "filler_left", 0.0, 0.0, MAX_FILLER)?,
@@ -947,6 +977,7 @@ pub fn parse_drawer(params: &Value) -> Result<DrawerOptions, String> {
         skeleton,
         magnets,
         magnet: get_magnet(p)?,
+        slots: get_slots(p)?,
         screws,
         origin: get_origin(p)?,
         // in a picked drawer (or one made again from its outline) the pieces lie together, as
@@ -1329,7 +1360,7 @@ pub fn apply_edits(params: &Value, edits: &Value) -> Value {
     if let Some(v) = edits.get("inside_label_tab_width").and_then(|v| v.as_f64()).filter(|&v| v > 0.0) {
         p["inside_label_tab_width"] = json!(v);
     }
-    for key in ["inside", "inside_label_text_style", "inside_label_icon", "wall_pattern", "wall_openings", "holder"] {
+    for key in ["inside", "inside_label_text_style", "inside_label_icon", "wall_pattern", "wall_openings", "holder", "magnet_style"] {
         if let Some(v) = edits.get(key).and_then(|v| v.as_str()).filter(|&v| v != KEEP) {
             p[key] = json!(v);
         }
@@ -1418,7 +1449,7 @@ pub fn edit_keep_fields() -> Value {
     json!({"cells_x": 0, "cells_y": 0, "height": 0, "leave_out": "", "compartments": "", "compartment_depths": "", "dividers_x": -1, "dividers_y": -1, "inside": KEEP,
            "inside_scoop": KEEP, "inside_scoop_radius": 0, "inside_label_tab": KEEP, "inside_label_tab_width": 0,
            "inside_label_text": "", "inside_label_text_style": KEEP, "inside_label_icon": KEEP, "inside_label_text_size": -1,
-           "inside_label_text_height": 0, "inside_label_text_font": "", "holes_magnet": KEEP, "magnet_diameter": 0,
+           "inside_label_text_height": 0, "inside_label_text_font": "", "holes_magnet": KEEP, "magnet_style": KEEP, "magnet_diameter": 0,
            "magnet_depth": 0, "holes_screw": KEEP, "stacking_lip": KEEP, "stacking_lip_notches": KEEP,
            "wall_pattern": KEEP, "wall_pattern_size": -1, "wall_openings": KEEP, "wall_openings_width": -1, "wall_openings_depth": -1,
            "holder": KEEP, "holder_size_x": 0, "holder_size_y": 0, "holder_depth": -1, "holder_gap": 0})
@@ -1429,9 +1460,11 @@ pub fn edit_keep_fields() -> Value {
 /// wall pattern on one wall.
 pub fn preview_params(params: &Value) -> Value {
     let mut p = params.clone();
+    // a skeletonized plate is refused without its holes: they are what its floor is kept for
+    let skeleton = params.get("bottom").and_then(|v| v.as_str()).is_some_and(|s| s.to_ascii_lowercase().starts_with("skeleton"));
     if let Some(m) = p.as_object_mut() {
         for key in ["holes_magnet", "magnets", "holes_screw", "screws"] {
-            if m.contains_key(key) {
+            if !skeleton && m.contains_key(key) {
                 m.insert(key.into(), json!(false));
             }
         }
@@ -1480,7 +1513,7 @@ pub fn edit_fields(params: &Value) -> Result<Value, String> {
         "inside_label_icon": o.icon.map_or("None", |i| icons::ICONS.iter().find(|x| x.0 == i).map_or("None", |x| x.1)),
         "inside_label_text_size": o.text_size, "inside_label_text_height": o.text_height,
         "inside_label_text_font": o.font,
-        "holes_magnet": yes_no(o.magnets), "magnet_diameter": o.magnet[0], "magnet_depth": o.magnet[1],
+        "holes_magnet": yes_no(o.magnets), "magnet_style": if o.slots { SLOTS_STYLE } else { HOLES_STYLE }, "magnet_diameter": o.magnet[0], "magnet_depth": o.magnet[1],
         "holes_screw": yes_no(o.screws), "stacking_lip": yes_no(o.lip),
         "stacking_lip_notches": yes_no(o.lip_notches),
         "wall_pattern": if o.honeycomb.is_some() { "Honeycomb" } else { "None" },
@@ -2537,6 +2570,36 @@ mod tests {
         let (_, c) = plan("bin", &on(json!({}))).unwrap();
         let i = c.iter().position(|s| s["params"]["name"].as_str().is_some_and(|n| n.ends_with("Opening front"))).unwrap();
         assert!(c[i + 1]["params"]["points"][0][1].as_str().unwrap().contains("{Height_units}"));
+    }
+
+    #[test]
+    fn magnet_slots() {
+        let with = |more: Value| { let mut p = json!({"width": 2, "depth": 2, "holes_magnet": true, "magnet_style": SLOTS_STYLE}); p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone()); p };
+        let names = |entry: &str, p: Value| -> Vec<String> { plan(entry, &p).unwrap().1.iter().filter(|c| c["command"] == "sketch.create")
+            .filter_map(|c| c["params"]["name"].as_str().and_then(|n| n.find("Magnet").map(|i| n[i..].to_string()))).collect() };
+        // a skeletonized plate's slots open into its cut; the others need a way in from below
+        let skeleton = json!({"bottom": "Skeletonized (less plastic)"});
+        assert_eq!(names("baseplate", with(skeleton.clone())), ["Magnet slots", "Magnet slots push-out holes"]);
+        for e in ["bin", "baseplate"] {
+            assert_eq!(names(e, with(json!({}))), ["Magnet slots", "Magnet slots ways in", "Magnet slots push-out holes"]);
+        }
+        // the skin over the magnet makes the plate that much thicker
+        let h = |p: Value| geometry::baseplate_piece(&parse_baseplate(&p).unwrap()).h;
+        assert!((h(with(json!({}))) - h(json!({"holes_magnet": true})) - 0.4).abs() < 1e-9);
+        assert!(plan("drawer", &with(skeleton.clone())).is_ok());
+        for bad in [json!({"grid": "21 mm (half)"}), json!({"holes_screw": true}), json!({"magnet_style": "Glue"})] {
+            assert!(parse_baseplate(&with(bad.clone())).is_err());
+            assert!(parse_bin(&with(bad)).is_err());
+        }
+        assert!(parse_bin(&with(json!({"half_width": true}))).is_err());
+        // without magnets the style doesn't matter
+        assert!(parse_bin(&with(json!({"holes_magnet": false, "holes_screw": true}))).is_ok());
+        // Edit bin keeps and changes it
+        let p = with(json!({}));
+        assert!(parse_bin(&apply_edits(&p, &edit_fields(&p).unwrap())).unwrap().slots);
+        assert!(!parse_bin(&apply_edits(&p, &json!({"magnet_style": HOLES_STYLE}))).unwrap().slots);
+        // a skeletonized plate can be previewed
+        assert!(plan("baseplate", &preview_params(&with(skeleton))).is_ok());
     }
 
     #[test]

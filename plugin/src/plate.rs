@@ -129,6 +129,8 @@ pub struct Piece {
     pub magnets: bool,
     /// Magnet hole diameter and depth (mm).
     pub magnet: [f64; 2],
+    /// The magnets slide into slots and stay without glue, instead of going into open holes.
+    pub slots: bool,
     pub screws: bool,
     pub grid_origin: [f64; 2],
     /// Filler beside the cells: left, right, front, back (mm).
@@ -460,7 +462,12 @@ pub fn first_cell(out: &mut Vec<Value>, p: &Piece) {
     out.push(extrude(&n("Pocket3"), last, Op::Cut(b), Some(-45.0), "negative"));
     let half = px == crate::geometry::HALF_PITCH || py == crate::geometry::HALF_PITCH;
     let floor = h - (a + m + c - rim);
-    if p.magnets && !half {
+    if p.magnets && p.slots {
+        // open to the cut in the middle of the pocket, which leaves this pad round the seat
+        let open = p.skeleton.then(|| crate::geometry::skeleton_pad(true, p.magnet[0], p.screws) + 0.5);
+        let z = floor - crate::geometry::SLOT_SKIN - p.magnet[1];
+        crate::geometry::slot_commands(out, b, &n("Magnet slots"), one, p.grid_origin, p.magnet, z, open);
+    } else if p.magnets && !half {
         sketch(out, floor, &n("Magnets"), block_holes(one, p.grid_origin, p.magnet[0]));
         out.push(extrude(&n("Magnets"), p.magnet[1], Op::Cut(b), None, "negative"));
     }
@@ -603,7 +610,7 @@ mod tests {
     #[test]
     fn corners_left_by_cells_left_out_are_rounded() {
         // kinghat's plate (#2): 3 x 3 without the back left, the middle and the front right cell
-        let o = BaseplateOptions { nx: 3, ny: 3, pitch: [PITCH; 2], open: false, skeleton: false, magnets: false, magnet: MAGNET, screws: false,
+        let o = BaseplateOptions { nx: 3, ny: 3, pitch: [PITCH; 2], open: false, skeleton: false, magnets: false, magnet: MAGNET, slots: false, screws: false,
             filler: [0.0; 4], half_cells: false, origin: [0.0, 0.0], name: "P".into(), leave_out: vec![[1, 3], [2, 2], [3, 1]] };
         let (mut outer, mut inner) = cut_corners(&baseplate_piece(&o));
         let key = |v: &([f64; 2], [f64; 2])| format!("{:?}", v);
@@ -624,7 +631,7 @@ mod tests {
     }
 
     fn plate(magnets: bool, screws: bool, pitch: f64) -> Vec<Value> {
-        let o = BaseplateOptions { nx: 2, ny: 3, pitch: [pitch; 2], open: false, skeleton: false, magnets, magnet: MAGNET, screws, filler: [0.0; 4],
+        let o = BaseplateOptions { nx: 2, ny: 3, pitch: [pitch; 2], open: false, skeleton: false, magnets, magnet: MAGNET, slots: false, screws, filler: [0.0; 4],
             half_cells: false, origin: [0.0, 0.0], name: "P".into(), leave_out: vec![] };
         let mut out = Vec::new();
         piece_commands(&mut out, &baseplate_piece(&o));

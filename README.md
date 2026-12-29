@@ -239,6 +239,13 @@ one undo step, editable afterwards, and they keep working without the plugin.
   drawer baseplates let you set the hole from 3.5 to 8 mm across and 1 to 4 mm deep (#17, thanks to
   JoeJambo). A deeper hole makes a baseplate's floor as much thicker, and an eco bin's hollow feet
   start higher. **Edit bin** changes them too (0 keeps the bin's).
+- **Magnet slots** (`magnet_style`: "Slots (snap in, no glue)", bins, baseplates and drawer
+  baseplates): instead of an open hole, a slot the magnet slides into sideways, past a narrow place
+  that holds it (0.7 mm less than the magnet hole diameter: 5.8 mm for a 6 mm magnet), under a
+  0.4 mm skin. In a skeletonized plate it goes in from the cut in the middle of the pocket; in a solid
+  plate and in bins from below, beside its seat. A 2 mm hole behind the seat lets a toothpick push
+  it out. A plate gets 0.4 mm thicker. It needs cells of 42 mm or more, whole cells on a bin, and no
+  screw holes. Not yet printed: try the fit on a 1 x 1 part first.
 - **Screw holes** (`holes_screw`) on a baseplate or drawer baseplate go where the magnet holes go,
   with or without magnets: an M3 hole (3.4 mm) through the floor, countersunk 90° from the underside
   (6.8 mm) for a flat-head screw (ISO 10642) that sits flush. The screw goes up into a bin's screw
@@ -365,7 +372,7 @@ Dimensions follow the Gridfinity spec as implemented in gridfinity-rebuilt-opens
 ([research/SPEC.md](research/SPEC.md)). Every shape was checked by exporting STL from SolidCraft and
 measuring its cross-sections. Not yet printed: please report how it fits.
 
-> Status: 1.8.0+taro.1, a local build of 1.8.0 with wall openings and own-size pockets; it does not
+> Status: 1.8.0+taro.2, a local build of 1.8.0 with wall openings, own-size pockets and magnet slots; it does not
 > offer updates, as they would replace it. Needs SolidCraft 0.53.0 or newer: the panel's Select and Delete buttons act on the
 > row picked in its table, which 0.53 sends, and 0.53 keeps the panel's own buttons out of the
 > Plugins group. For SolidCraft 0.52 use [1.7.2](../../releases/tag/v1.7.2); for 0.50 or 0.51,

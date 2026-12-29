@@ -67,6 +67,8 @@ pub struct BinOptions {
     pub magnets: bool,
     /// Magnet hole diameter and depth (mm).
     pub magnet: [f64; 2],
+    /// The magnets slide into slots and stay without glue, instead of going into open holes.
+    pub slots: bool,
     pub screws: bool,
     pub div_x: u32,
     pub div_y: u32,
@@ -669,6 +671,8 @@ pub struct BaseplateOptions {
     pub magnets: bool,
     /// Magnet hole diameter and depth (mm).
     pub magnet: [f64; 2],
+    /// The magnets slide into slots and stay without glue, instead of going into open holes.
+    pub slots: bool,
     pub screws: bool,
     /// Filler beside the pockets: left, right, front, back (mm).
     pub filler: [f64; 4],
@@ -940,6 +944,72 @@ pub(crate) fn block_holes(b: Block, grid_origin: [f64; 2], dia: f64) -> Vec<Valu
         }
     }
     v
+}
+
+/// What closes a magnet slot on the side of the bin or plate it holds to (mm): thin, since the
+/// magnets pull through it, but two printed layers.
+pub(crate) const SLOT_SKIN: f64 = 0.4;
+/// The slot narrows by this much just before the magnet's seat, so it snaps in and stays: 5.8 mm
+/// for a 6 mm magnet in the standard 6.5 mm hole.
+const SLOT_NECK: f64 = 0.7;
+/// The hole a toothpick pushes the magnet back out through.
+const SLOT_POKE_D: f64 = 2.0;
+/// How much wider than the hole the way in from below is (mm).
+const SLOT_ENTRY: f64 = 0.3;
+const SLOT_STEPS: u32 = 24;
+
+/// How deep the room for a magnet is, with the skin over a slot.
+pub(crate) fn slot_depth(slots: bool, depth: f64) -> f64 {
+    if slots { depth + SLOT_SKIN } else { depth }
+}
+
+/// The middles of a cell's four magnets, each with which way along X its slot runs: towards the
+/// middle of the cell. Slots are for cells of 42 mm and more (checked when parsed).
+fn slot_spots(cell: Block, grid_origin: [f64; 2]) -> Vec<([f64; 2], f64)> {
+    let mid = cell.corner[0] + cell.pitch[0] / 2.0;
+    let axis = |a: usize| hole_axis(cell.corner[a] + cell.pitch[a] / 2.0, grid_origin[a], cell.pitch[a]);
+    axis(0).into_iter().flat_map(|x| axis(1).into_iter().map(move |y| ([x, y], if x < mid { 1.0 } else { -1.0 }))).collect()
+}
+
+/// The magnet slots of one cell, cut into `target`, their lower side at `z`: a seat, where the holes
+/// are, and a way to it from the middle of the cell. `open`: how far from the seat's middle a
+/// skeletonized plate's floor is cut away, which is where the magnets go in; otherwise they go in
+/// from below, beside the seat, and slide over what is left under it.
+pub(crate) fn slot_commands(out: &mut Vec<Value>, target: &str, name: &str, cell: Block, grid_origin: [f64; 2], magnet: [f64; 2], z: f64, open: Option<f64>) {
+    let [dia, depth] = magnet;
+    let r = dia / 2.0;
+    let spots = slot_spots(cell, grid_origin);
+    // the narrow place: just past the seat's middle, so the magnet has hardly any play
+    let (at, wide) = (0.35 * r, 0.7 * r);
+    let neck = r - SLOT_NECK / 2.0;
+    let end = open.unwrap_or(dia);
+    let arc = |from: f64, to: f64| (0..=SLOT_STEPS).map(move |i| {
+        let a = from + (to - from) * i as f64 / SLOT_STEPS as f64;
+        [r * a.cos(), r * a.sin()]
+    });
+    // round the seat's far side, from above the neck to below it
+    let a0 = (at / r).acos();
+    let mut pts: Vec<[f64; 2]> = arc(a0, 2.0 * std::f64::consts::PI - a0).collect();
+    pts.extend([[at, -neck], [wide, -r]]);
+    // without a cut to open into it ends in the way in, which is a little wider: walls that
+    // coincide make the kernel's cut fail
+    pts.extend([[end, -r], [end, r]]);
+    pts.extend([[wide, r], [at, neck]]);
+    let slots = spots.iter().map(|&([x, y], s)| {
+        let p: Vec<[f64; 2]> = pts.iter().map(|&[u, v]| [r4(x + s * u), r4(y + v)]).collect();
+        cmd("sketch.line", json!({"points": p, "closed": true}))
+    }).collect();
+    sketch(out, z, name, slots);
+    out.push(extrude(name, depth, Op::Cut(target), None, "positive"));
+    let below = |what: &str, u: f64, d: f64, out: &mut Vec<Value>| {
+        let name = format!("{name} {what}");
+        sketch(out, 0.0, &name, spots.iter().map(|&([x, y], s)| circle(x + s * u, y, d)).collect());
+        out.push(extrude(&name, z + depth, Op::Cut(target), None, "positive"));
+    };
+    if open.is_none() {
+        below("ways in", end, dia + SLOT_ENTRY, out);
+    }
+    below("push-out holes", -(r - 0.2), SLOT_POKE_D, out);
 }
 
 /// Repeats body `body`, made under the first cell of `blk`, under its other cells; returns the
@@ -1257,7 +1327,9 @@ pub fn bin_commands(o: &BinOptions) -> Vec<Value> {
         // between cells, so they are cut after the feet are joined.
         let same_holes = px != HALF_PITCH && py != HALF_PITCH;
         let holes = |out: &mut Vec<Value>, target: &str, blk: Block| {
-            if o.magnets {
+            if o.magnets && o.slots {
+                slot_commands(out, target, &named("Magnet slots", k), blk, grid, o.magnet, SLOT_SKIN, None);
+            } else if o.magnets {
                 sketch(out, 0.0, &named("Magnets", k), block_holes(blk, grid, o.magnet[0]));
                 out.push(extrude(&named("Magnets", k), o.magnet[1], Op::Cut(target), None, "positive"));
             }
@@ -1300,7 +1372,7 @@ pub fn bin_commands(o: &BinOptions) -> Vec<Value> {
         // Its walls go up straight, then lean out at 45° with the foot's top chamfer; with magnet
         // holes its bottom is raised over them.
         let s = ECO_WALL;
-        let z0 = s + if o.magnets { o.magnet[1] } else { 0.0 };
+        let z0 = s + if o.magnets { slot_depth(o.slots, o.magnet[1]) } else { 0.0 };
         // where the inside starts to lean out: the same wall thickness across the chamfer
         let z1 = a + m + s * (std::f64::consts::PI / 8.0).tan();
         let named = |s: &str, k: usize| if k == 0 { n(s) } else { n(&format!("{s} {}", k + 1)) };
@@ -1629,11 +1701,12 @@ pub fn baseplate_piece(o: &BaseplateOptions) -> crate::plate::Piece {
     crate::plate::Piece {
         name: o.name.clone(),
         cells: Block { corner, nx: o.nx, ny: o.ny, pitch: o.pitch },
-        h: crate::plate::plate_height(o.open, magnets, screws, o.magnet[1]),
+        h: crate::plate::plate_height(o.open, magnets, screws, slot_depth(o.slots, o.magnet[1])),
         open: o.open,
         skeleton: o.skeleton,
         magnets,
         magnet: o.magnet,
+        slots: o.slots,
         screws,
         grid_origin: corner,
         filler: o.filler,
@@ -1717,7 +1790,7 @@ mod tests {
     use super::*;
 
     fn bin(nx: u32, ny: u32, units: u32) -> BinOptions {
-        BinOptions { nx, ny, pitch: [PITCH; 2], units: units as f64, sized_units: units as f64, magnets: true, magnet: MAGNET, screws: false, div_x: 1, div_y: 0, lip: true, lip_notches: false, solid: false, eco: false, fill: 0.0, scoop: 0.0, scoop_auto: false, label: false, label_w: LABEL_W, sticker: false,
+        BinOptions { nx, ny, pitch: [PITCH; 2], units: units as f64, sized_units: units as f64, magnets: true, magnet: MAGNET, slots: false, screws: false, div_x: 1, div_y: 0, lip: true, lip_notches: false, solid: false, eco: false, fill: 0.0, scoop: 0.0, scoop_auto: false, label: false, label_w: LABEL_W, sticker: false,
             label_text: vec![], text_size: 0.0, text_height: 0.4, flush: false, engraved: false, outline: false, icon: None, font: String::new(), filler: [0.0; 4], wall: 0.0,
                      origin: [0.0, 0.0], name: "Bin".into(), lid: Lid::None, lid_fit: LID_FIT, leave_out: vec![], comps: vec![], clearance: CLEARANCE, half: [false; 2],
                      honeycomb: None, cutout: None, holder: None, holder_depth: 0.0, holder_gap: crate::holders::GAP }
@@ -2004,7 +2077,7 @@ mod tests {
         assert_eq!(circles(&c), vec![(8.0, 12.5), (32.0, 12.5)]);
         // outside 39.5 x 24.5, feet the same at the top
         assert!(c.iter().any(|v| v["command"] == "sketch.rectangle.rounded" && v["params"]["p1"] == json!([39.75, 24.75])));
-        let p = BaseplateOptions { nx: 1, ny: 1, pitch: [40.0, 25.0], open: false, skeleton: false, magnets: true, magnet: MAGNET, screws: false, filler: [0.0; 4], half_cells: false, origin: [0.0, 0.0], name: "Plate".into(), leave_out: vec![] };
+        let p = BaseplateOptions { nx: 1, ny: 1, pitch: [40.0, 25.0], open: false, skeleton: false, magnets: true, magnet: MAGNET, slots: false, screws: false, filler: [0.0; 4], half_cells: false, origin: [0.0, 0.0], name: "Plate".into(), leave_out: vec![] };
         let pc = baseplate_commands(&p);
         let magnets = |c: &[Value]| -> Vec<Value> { c.iter().filter(|v| v["params"]["diameter"] == json!(MAGNET_D)).cloned().collect() };
         assert_eq!(circles(&magnets(&pc)), circles(&c));
@@ -2022,7 +2095,7 @@ mod tests {
         assert_eq!(skeleton_arms([PITCH; 2], pad).unwrap(), [7.75, 7.75]);
         assert!(skeleton_arms([HALF_PITCH; 2], pad).is_err());
         assert!(skeleton_arms([30.0, 42.0], pad).is_err());
-        let o = BaseplateOptions { nx: 2, ny: 1, pitch: [PITCH; 2], open: false, skeleton: true, magnets: true, magnet: MAGNET, screws: false,
+        let o = BaseplateOptions { nx: 2, ny: 1, pitch: [PITCH; 2], open: false, skeleton: true, magnets: true, magnet: MAGNET, slots: false, screws: false,
                                    filler: [0.0; 4], half_cells: false, origin: [0.0, 0.0], name: "P".into(), leave_out: vec![] };
         let c = baseplate_commands(&o);
         let cut: Vec<&Value> = c.iter().filter(|v| v["command"] == "sketch.create" && v["params"]["name"] == "P Skeleton").collect();
@@ -2036,7 +2109,7 @@ mod tests {
 
     #[test]
     fn baseplate_is_one_cell_repeated_with_rounded_corners() {
-        let c = baseplate_commands(&BaseplateOptions { nx: 3, ny: 2, pitch: [PITCH; 2], open: false, skeleton: false, magnets: false, magnet: MAGNET, screws: false, filler: [0.0; 4], half_cells: false, origin: [0.0, 0.0], name: "Plate".into(), leave_out: vec![] });
+        let c = baseplate_commands(&BaseplateOptions { nx: 3, ny: 2, pitch: [PITCH; 2], open: false, skeleton: false, magnets: false, magnet: MAGNET, slots: false, screws: false, filler: [0.0; 4], half_cells: false, origin: [0.0, 0.0], name: "Plate".into(), leave_out: vec![] });
         let pockets = c.iter().filter(|v| v["command"] == "sketch.rectangle.rounded" && v["params"]["radius"] == json!(3.95)).count();
         assert_eq!(pockets, 1);
         // a row of 3, then 2 rows
@@ -2059,7 +2132,7 @@ mod tests {
         o.div_x = 10;
         o.div_y = 10;
         assert!(bin_commands(&o).len() < 100);
-        let p = BaseplateOptions { nx: 24, ny: 24, pitch: [HALF_PITCH; 2], open: false, skeleton: false, magnets: true, magnet: MAGNET, screws: false, filler: [0.0; 4], half_cells: false, origin: [0.0, 0.0], name: "P".into(), leave_out: vec![] };
+        let p = BaseplateOptions { nx: 24, ny: 24, pitch: [HALF_PITCH; 2], open: false, skeleton: false, magnets: true, magnet: MAGNET, slots: false, screws: false, filler: [0.0; 4], half_cells: false, origin: [0.0, 0.0], name: "P".into(), leave_out: vec![] };
         assert!(baseplate_commands(&p).len() < 100);
     }
 }
