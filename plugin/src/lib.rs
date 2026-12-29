@@ -239,6 +239,33 @@ fn grid_label(pitch: [f64; 2]) -> String {
     }
 }
 
+/// The choices for Wall openings and the walls they open: front, back, left, right.
+pub const CUTOUTS: [(&str, [bool; 4]); 5] = [
+    ("Front", [true, false, false, false]),
+    ("Back", [false, true, false, false]),
+    ("Front and back", [true, true, false, false]),
+    ("Left and right", [false, false, true, true]),
+    ("All four walls", [true; 4]),
+];
+
+/// The openings in the walls: which walls, how wide and how deep (0: worked out from the bin).
+fn get_cutout(p: &Map<String, Value>) -> Result<Option<geometry::Cutout>, String> {
+    let walls = match p.get("wall_openings") {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::String(s)) if s.trim().is_empty() || s.eq_ignore_ascii_case("none") => return Ok(None),
+        Some(Value::String(s)) => CUTOUTS.iter().find(|c| c.0.eq_ignore_ascii_case(s.trim())).map(|c| c.1),
+        _ => None,
+    }.ok_or("Wall openings must be a choice from the list")?;
+    let size = |key: &str, what: &str| {
+        let v = get_mm(p, key, 0.0, 0.0, 500.0)?;
+        if v > 0.0 && v < 8.0 {
+            return Err(format!("Opening {what} must be at least 8 mm, or 0 for the {what} that fits."));
+        }
+        Ok(v)
+    };
+    Ok(Some(geometry::Cutout { walls, width: size("wall_openings_width", "width")?, depth: size("wall_openings_depth", "depth")? }))
+}
+
 pub fn parse_bin(params: &Value) -> Result<BinOptions, String> {
     let empty = Map::new();
     let p = params.as_object().unwrap_or(&empty);
@@ -256,11 +283,12 @@ pub fn parse_bin(params: &Value) -> Result<BinOptions, String> {
         Some(Value::String(s)) if s.to_ascii_lowercase().starts_with("eco") => (false, true),
         _ => return Err("inside must be \"Hollow\", \"Eco (thin walls, hollow feet)\" or \"Solid (for custom cutouts)\"".into()),
     };
+    let own = [get_mm(p, "holder_size_x", 10.0, 1.0, 200.0)?, get_mm(p, "holder_size_y", 10.0, 1.0, 200.0)?];
     // a holder is a solid bin with pockets, whatever Inside says
     let holder = match p.get("holder") {
         None | Some(Value::Null) => None,
         Some(Value::String(s)) if s.trim().is_empty() || s.eq_ignore_ascii_case("none") => None,
-        Some(Value::String(s)) => Some(holders::Holder::find(s).ok_or(format!("Holder: nothing called \"{s}\"; choose one from the list"))?),
+        Some(Value::String(s)) => Some(holders::Holder::find(s, own).ok_or(format!("Holder: nothing called \"{s}\"; choose one from the list"))?),
         _ => return Err("Holder must be a choice from the list".into()),
     };
     if holder.is_some() && eco {
@@ -273,6 +301,7 @@ pub fn parse_bin(params: &Value) -> Result<BinOptions, String> {
         Some(Value::String(s)) if s.eq_ignore_ascii_case("honeycomb") => true,
         _ => return Err("Wall pattern must be \"None\" or \"Honeycomb\"".into()),
     };
+    let cutout = get_cutout(p)?;
     let hole = get_mm(p, "wall_pattern_size", 0.0, 0.0, 20.0)?;
     if hole > 0.0 && hole < 3.0 {
         return Err("Wall pattern hole size must be from 3 to 20 mm, or 0 for the size that fits.".into());
@@ -379,6 +408,7 @@ pub fn parse_bin(params: &Value) -> Result<BinOptions, String> {
         clearance: get_mm(p, "clearance", geometry::CLEARANCE, 0.05, 0.5)?,
         half: [half_x, half_y],
         honeycomb: None,
+        cutout,
         holder,
         holder_depth: get_mm(p, "holder_depth", 0.0, 0.0, UNIT_H * MAX_UNITS as f64)?,
         holder_gap: get_mm(p, "holder_gap", holders::GAP, 0.8, 50.0)?,
@@ -414,6 +444,18 @@ pub fn parse_bin(params: &Value) -> Result<BinOptions, String> {
             return Err("A holder can't leave cells out: leave out none, or choose Holder \"None\".".into());
         }
         holders::check(&o, h)?;
+    }
+    if let Some(c) = &o.cutout {
+        if solid {
+            return Err("Wall openings need a hollow bin: a solid one has nothing to reach into.".into());
+        }
+        if !o.leave_out.is_empty() {
+            return Err("Wall openings can't be used with cells left out: leave out none, or choose Wall openings \"None\".".into());
+        }
+        if c.walls[1] && o.label {
+            return Err("Wall openings: the label tab is on the back wall: choose other walls, or Label tab \"None\".".into());
+        }
+        o.openings()?;
     }
     if honeycomb {
         if solid {
@@ -1287,18 +1329,18 @@ pub fn apply_edits(params: &Value, edits: &Value) -> Value {
     if let Some(v) = edits.get("inside_label_tab_width").and_then(|v| v.as_f64()).filter(|&v| v > 0.0) {
         p["inside_label_tab_width"] = json!(v);
     }
-    for key in ["inside", "inside_label_text_style", "inside_label_icon", "wall_pattern", "holder"] {
+    for key in ["inside", "inside_label_text_style", "inside_label_icon", "wall_pattern", "wall_openings", "holder"] {
         if let Some(v) = edits.get(key).and_then(|v| v.as_str()).filter(|&v| v != KEEP) {
             p[key] = json!(v);
         }
     }
     // 0 is a size of its own here: worked out from the bin
-    for key in ["wall_pattern_size", "holder_depth"] {
+    for key in ["wall_pattern_size", "wall_openings_width", "wall_openings_depth", "holder_depth"] {
         if let Some(v) = edits.get(key).and_then(|v| v.as_f64()).filter(|&v| v >= 0.0) {
             p[key] = json!(v);
         }
     }
-    for key in ["magnet_diameter", "magnet_depth", "holder_gap"] {
+    for key in ["magnet_diameter", "magnet_depth", "holder_gap", "holder_size_x", "holder_size_y"] {
         if let Some(v) = edits.get(key).and_then(|v| v.as_f64()).filter(|&v| v > 0.0) {
             p[key] = json!(v);
         }
@@ -1378,7 +1420,8 @@ pub fn edit_keep_fields() -> Value {
            "inside_label_text": "", "inside_label_text_style": KEEP, "inside_label_icon": KEEP, "inside_label_text_size": -1,
            "inside_label_text_height": 0, "inside_label_text_font": "", "holes_magnet": KEEP, "magnet_diameter": 0,
            "magnet_depth": 0, "holes_screw": KEEP, "stacking_lip": KEEP, "stacking_lip_notches": KEEP,
-           "wall_pattern": KEEP, "wall_pattern_size": -1, "holder": KEEP, "holder_depth": -1, "holder_gap": 0})
+           "wall_pattern": KEEP, "wall_pattern_size": -1, "wall_openings": KEEP, "wall_openings_width": -1, "wall_openings_depth": -1,
+           "holder": KEEP, "holder_size_x": 0, "holder_size_y": 0, "holder_depth": -1, "holder_gap": 0})
 }
 
 /// What a dialog's live preview builds (SolidCraft 0.52 tells a run it is one): the same part
@@ -1443,6 +1486,10 @@ pub fn edit_fields(params: &Value) -> Result<Value, String> {
         "wall_pattern": if o.honeycomb.is_some() { "Honeycomb" } else { "None" },
         // the size asked for, not the one that fitted: a taller bin may take bigger holes
         "wall_pattern_size": params.get("wall_pattern_size").and_then(|v| v.as_f64()).unwrap_or(0.0),
+        "wall_openings": o.cutout.and_then(|c| CUTOUTS.iter().find(|x| x.1 == c.walls)).map_or("None", |x| x.0),
+        "wall_openings_width": o.cutout.map_or(0.0, |c| c.width), "wall_openings_depth": o.cutout.map_or(0.0, |c| c.depth),
+        "holder_size_x": params.get("holder_size_x").and_then(|v| v.as_f64()).unwrap_or(10.0),
+        "holder_size_y": params.get("holder_size_y").and_then(|v| v.as_f64()).unwrap_or(10.0),
         "holder": o.holder.map_or("None", |h| h.name), "holder_depth": o.holder_depth, "holder_gap": o.holder_gap,
     }))
 }
@@ -2462,9 +2509,51 @@ mod tests {
     }
 
     #[test]
+    fn wall_openings() {
+        let on = |more: Value| { let mut p = json!({"width": 2, "depth": 2, "height": 6, "wall_openings": "Front"}); p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone()); p };
+        let get = |p: Value| parse_bin(&p).and_then(|o| o.openings());
+        assert!(get(json!({"width": 2})).unwrap().is_empty());
+        let v = get(on(json!({}))).unwrap();
+        assert_eq!((v.len(), v[0].wall, v[0].mid), (1, 0, 42.0));
+        // one per compartment, clear of the divider between them
+        let v = get(on(json!({"wall_openings": "All four walls", "dividers_x": 1}))).unwrap();
+        assert_eq!(v.iter().map(|q| q.wall).collect::<Vec<_>>(), [0, 1, 2, 0, 1, 3]);
+        assert!(v[0].mid + v[0].width / 2.0 < 42.0 && v[3].mid - v[3].width / 2.0 > 42.0);
+        // a scoop holds the front ones up
+        let deep = |p: Value| parse_bin(&on(p)).unwrap_err();
+        assert!(deep(json!({"inside_scoop": "Auto", "wall_openings_depth": 30})).contains("at most"));
+        assert!(get(on(json!({"wall_openings_depth": 30}))).is_ok());
+        assert!(deep(json!({"wall_openings_width": 80})).contains("at most"));
+        assert!(deep(json!({"wall_openings_width": 5})).contains("at least"));
+        assert!(deep(json!({"dividers_x": 7})).contains("no room"));
+        for bad in [json!({"inside": "Solid"}), json!({"holder": "AA batteries"}), json!({"leave_out": "1-1"}), json!({"wall_openings": "Roof"}),
+                    json!({"wall_openings": "Back", "inside_label_tab": "For sticker"})] {
+            assert!(parse_bin(&on(bad)).is_err());
+        }
+        // a wall with openings gets no honeycomb, the others keep theirs
+        let v = honeycomb(on(json!({"wall_pattern": "Honeycomb"})));
+        assert_eq!(v.iter().map(|w| w.0.as_str()).collect::<Vec<_>>(), ["back", "left", "right"]);
+        // they move up with the rim when the height changes in Parameters
+        let (_, c) = plan("bin", &on(json!({}))).unwrap();
+        let i = c.iter().position(|s| s["params"]["name"].as_str().is_some_and(|n| n.ends_with("Opening front"))).unwrap();
+        assert!(c[i + 1]["params"]["points"][0][1].as_str().unwrap().contains("{Height_units}"));
+    }
+
+    #[test]
+    fn own_size_pockets() {
+        let n = |p: Value| { let o = parse_bin(&p).unwrap(); holders::check(&o, &o.holder.unwrap()).unwrap() };
+        assert_eq!(n(json!({"width": 2, "depth": 1, "height": 6, "holder": holders::OWN_ROUND, "holder_size_x": 15})), 8); // as AA
+        assert_eq!(n(json!({"width": 1, "depth": 1, "height": 6, "holder": holders::OWN_RECT, "holder_size_x": 30, "holder_size_y": 5})), 4);
+        assert_eq!(n(json!({"width": 1, "depth": 1, "height": 6, "holder": holders::OWN_HEX, "holder_size_x": 6.75})), n(json!({"width": 1, "depth": 1, "height": 6, "holder": "Hex bits (1/4 in)"})));
+        assert!(parse_bin(&json!({"holder": holders::OWN_ROUND, "holder_size_x": 60, "height": 6})).unwrap_err().contains("bigger bin"));
+    }
+
+    #[test]
     fn edit_keeps_and_changes_honeycomb_and_holder() {
         for p in [json!({"width": 2, "height": 6, "wall_pattern": "Honeycomb", "wall_pattern_size": 6}),
-                  json!({"width": 2, "height": 6, "holder": "SD cards", "holder_depth": 10, "holder_gap": 3})] {
+                  json!({"width": 2, "height": 6, "holder": "SD cards", "holder_depth": 10, "holder_gap": 3}),
+                  json!({"width": 2, "height": 6, "holder": holders::OWN_RECT, "holder_size_x": 12.5, "holder_size_y": 7}),
+                  json!({"width": 2, "height": 6, "wall_openings": "Left and right", "wall_openings_width": 20, "wall_openings_depth": 15})] {
             let was = parse_bin(&p).unwrap();
             assert_eq!(parse_bin(&apply_edits(&p, &edit_keep_fields())).unwrap(), was);
             assert_eq!(parse_bin(&apply_edits(&p, &edit_fields(&p).unwrap())).unwrap(), was);

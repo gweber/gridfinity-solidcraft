@@ -1,0 +1,20 @@
+{
+  "entry": "bin",
+  "params": {
+    "width": 1,
+    "depth": 1,
+    "height": 6,
+    "holder": "Own size, rectangular",
+    "holder_size_x": 30,
+    "holder_size_y": 5
+  },
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 59607.778
+      }
+    },
+    "tolerance": 0.0001
+  }
+}

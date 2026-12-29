@@ -1,4 +1,5 @@
-//! Holders (#13): a solid bin with a pocket for each battery, memory card or bit, as many as fit.
+//! Holders (#13): a solid bin with a pocket for each battery, memory card, bit or thing of one's own
+//! size, as many as fit.
 
 use crate::geometry::{circle, cmd, extrude, pattern, r4, sketch, BinOptions, Op, FLOOR_Z};
 use serde_json::{json, Value};
@@ -33,6 +34,14 @@ pub const HOLDERS: &[Holder] = &[
     Holder { name: "Hex bits (1/4 in)", shape: Shape::Hex(6.75), depth: 12.0 },
 ];
 
+/// Pockets of a size of one's own: their names in the form. The size is the pocket's, so the room
+/// to lift things out is part of it.
+pub const OWN_ROUND: &str = "Own size, round";
+pub const OWN_RECT: &str = "Own size, rectangular";
+pub const OWN_HEX: &str = "Own size, hexagonal";
+/// How deep they are unless asked otherwise.
+const OWN_DEPTH: f64 = 20.0;
+
 /// The wall between pockets by default (mm).
 pub const GAP: f64 = 2.0;
 /// The lowest a pocket goes: over the magnet and screw holes (mm from the bottom of the bin).
@@ -43,8 +52,12 @@ const SHALLOWEST: f64 = 3.0;
 const MAX_POCKETS: u32 = 500;
 
 impl Holder {
-    pub fn find(s: &str) -> Option<Holder> {
-        HOLDERS.iter().find(|h| h.name.eq_ignore_ascii_case(s.trim())).copied()
+    /// The holder called `s`; `own` is the pocket's size along X (a round one's diameter, a hexagon's
+    /// flats) and Y, for those of one's own size.
+    pub fn find(s: &str, own: [f64; 2]) -> Option<Holder> {
+        let mine = [(OWN_ROUND, Shape::Round(own[0])), (OWN_RECT, Shape::Slot(own[0], own[1])), (OWN_HEX, Shape::Hex(own[0]))]
+            .map(|(name, shape)| Holder { name, shape, depth: OWN_DEPTH });
+        HOLDERS.iter().chain(&mine).find(|h| h.name.eq_ignore_ascii_case(s.trim())).copied()
     }
 
     fn size(&self) -> [f64; 2] {

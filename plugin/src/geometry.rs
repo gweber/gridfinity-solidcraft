@@ -136,6 +136,8 @@ pub struct BinOptions {
     pub half: [bool; 2],
     /// Honeycomb holes through the walls (#13), or none.
     pub honeycomb: Option<Honeycomb>,
+    /// Openings in the walls from the rim down, to reach in, or none.
+    pub cutout: Option<Cutout>,
     /// A solid bin's pockets for batteries, cards or bits (#13), how deep they are (mm, 0: by what
     /// they hold) and the wall between them.
     pub holder: Option<crate::holders::Holder>,
@@ -158,6 +160,36 @@ const HONEYCOMB_EDGE: f64 = 2.0;
 const HONEYCOMB_MAX: f64 = 1000.0;
 /// A hexagon standing on a corner is this much taller than it is wide across its flats.
 const HEX_TALL: f64 = 1.154_700_538;
+
+/// Openings from the rim down in the walls chosen, one per compartment along each.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Cutout {
+    /// Front, back, left, right.
+    pub walls: [bool; 4],
+    /// Width at the rim (mm, 0: 60 % of the room between dividers and corners).
+    pub width: f64,
+    /// How far down from the rim (mm, 0: half of the inside, less over a scoop).
+    pub depth: f64,
+}
+
+/// What stays below an opening (over the floor or scoop) and beside it, and its smallest width and
+/// depth (mm).
+const CUTOUT_EDGE: f64 = 2.0;
+const CUTOUT_MIN: f64 = 8.0;
+/// An opening's sides lean in this much per mm down, its bottom corners are rounded this much at
+/// most (mm), in this many straight steps.
+const CUTOUT_LEAN: f64 = 0.25;
+const CUTOUT_R: f64 = 8.0;
+const CUTOUT_STEPS: u32 = 8;
+
+/// One opening: which wall (front, back, left, right), the middle along it, width and depth.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Opening {
+    pub wall: usize,
+    pub mid: f64,
+    pub width: f64,
+    pub depth: f64,
+}
 
 /// Holes in one wall, at one height: which wall (front, back, left, right), its thickness, the
 /// stretches along it (from, to) between dividers, and the bottom and top of the holes.
@@ -483,7 +515,8 @@ impl BinOptions {
                 (2, c.c0 == 0, self.wall(), ys, [floor + e, top - e]),
                 (3, c.c1 == cols, self.wall(), ys, [floor + e, top - e]),
             ] {
-                if !at || span[1] - span[0] < size || z[1] - z[0] - grown < size * HEX_TALL {
+                // a wall with openings gets no holes: they would cut into each other
+                if !at || self.cutout.is_some_and(|c| c.walls[wall]) || span[1] - span[0] < size || z[1] - z[0] - grown < size * HEX_TALL {
                     continue;
                 }
                 match fields.iter_mut().find(|f| f.wall == wall && f.z == z) {
@@ -499,6 +532,52 @@ impl BinOptions {
         }
         fields.retain(|f| !f.spans.is_empty());
         fields
+    }
+
+    /// The openings in the walls, or why they don't fit. Sized for the planned height, so a bin
+    /// made taller in Parameters keeps their size and they move up with the rim.
+    pub fn openings(&self) -> Result<Vec<Opening>, String> {
+        let Some(cut) = self.cutout else { return Ok(vec![]) };
+        let (cx, cy, w, d) = self.outline();
+        let (y0, id) = self.inside_y();
+        let (rows, cols) = (self.div_y + 1, self.div_x + 1);
+        let inside = self.sized_top();
+        let rim = UNIT_H * self.sized_units + if self.lip { LIP.0 + LIP.1 + LIP.2 - LIP_FLAT } else { 0.0 };
+        let row_y = |k: u32| y0 + id * k as f64 / rows as f64;
+        let deep = id / rows as f64 - if rows > 1 { DIVIDER / 2.0 } else { 0.0 };
+        let tab = if self.label { self.label_width(deep) } else { 0.0 };
+        let r = Some(self.scoop_radius(deep, tab)).filter(|&r| self.has_scoop() && r > 0.5).unwrap_or(0.0);
+        let (corner, half) = (FOOT_TOP_R + 1.0, DIVIDER / 2.0 + CUTOUT_EDGE);
+        let mut v = Vec::new();
+        for c in self.compartments() {
+            let floor = if c.depth > 0.0 { (inside - c.depth).max(self.floor()) } else { self.floor() };
+            let xs = [if c.c0 > 0 { self.divider_x(c.c0) + half } else { cx - w / 2.0 + corner },
+                      if c.c1 < cols { self.divider_x(c.c1) - half } else { cx + w / 2.0 - corner }];
+            // a side wall's stay between the scoop in front and the label tab at the back
+            let ys = [(row_y(c.r0) + if c.r0 > 0 { half } else { CUTOUT_EDGE } + r).max(cy - d / 2.0 + corner),
+                      (row_y(c.r1) - if c.r1 < rows { half } else { CUTOUT_EDGE } - tab).min(cy + d / 2.0 - corner)];
+            for (wall, at, s, low) in [(0, c.r0 == 0, xs, floor + r), (1, c.r1 == rows, xs, floor),
+                                       (2, c.c0 == 0, ys, floor), (3, c.c1 == cols, ys, floor)] {
+                if !at || !cut.walls[wall] {
+                    continue;
+                }
+                let side = ["front", "back", "left", "right"][wall];
+                let (room, most) = (((s[1] - s[0]) * 10.0).floor() / 10.0, ((rim - low - CUTOUT_EDGE) * 10.0).floor() / 10.0);
+                if room < CUTOUT_MIN || most < CUTOUT_MIN {
+                    return Err(format!("Wall openings: the {side} wall has no room for one: use a bigger bin, fewer dividers or a smaller scoop, or other walls."));
+                }
+                if cut.width > room {
+                    return Err(format!("Wall openings: one in the {side} wall can be at most {room} mm wide."));
+                }
+                if cut.depth > most {
+                    return Err(format!("Wall openings: one in the {side} wall can be at most {most} mm deep."));
+                }
+                v.push(Opening { wall, mid: (s[0] + s[1]) / 2.0,
+                    width: if cut.width > 0.0 { cut.width } else { (room * 0.6).max(CUTOUT_MIN) },
+                    depth: if cut.depth > 0.0 { cut.depth } else { ((rim - floor) / 2.0).clamp(CUTOUT_MIN, most) } });
+            }
+        }
+        Ok(v)
     }
 
     /// The honeycomb as asked, `size` 0 being the biggest up to 8 mm that the walls have room for.
@@ -1282,6 +1361,7 @@ pub fn bin_commands(o: &BinOptions) -> Vec<Value> {
     if let Some(h) = o.honeycomb {
         honeycomb_commands(&mut out, o, h);
     }
+    opening_commands(&mut out, o, block_top);
 
     // Label text on the tabs, standing up from them or sunk in flush, as a body of its own, so
     // it can be printed in another filament.
@@ -1362,6 +1442,63 @@ pub fn bin_commands(o: &BinOptions) -> Vec<Value> {
         lid_commands(&mut out, o);
     }
     out
+}
+
+/// The openings in the walls: a cut for each wall that has them, from outside it to just past the
+/// stacking lip, which reaches further in than the wall.
+fn opening_commands(out: &mut Vec<Value>, o: &BinOptions, rim: f64) {
+    let openings = o.openings().unwrap_or_default(); // checked when parsed
+    let (cx, cy, w, d) = o.outline();
+    let (front, back) = o.front_back_walls();
+    let lip = if o.lip { LIP.0 + LIP.2 } else { 0.0 };
+    // the cut starts this far outside the wall and runs this far past its inside and rim
+    let (out_by, past) = (1.0, 0.2);
+    for wall in 0..4 {
+        let here: Vec<&Opening> = openings.iter().filter(|q| q.wall == wall).collect();
+        if here.is_empty() {
+            continue;
+        }
+        let name = format!("{} Opening {}", o.name, ["front", "back", "left", "right"][wall]);
+        let (plane, at, dir, thick) = match wall {
+            0 => ("XZ", cy - d / 2.0 - out_by, "positive", front),
+            1 => ("XZ", cy + d / 2.0 + out_by, "negative", back),
+            2 => ("YZ", cx - w / 2.0 - out_by, "positive", o.wall()),
+            _ => ("YZ", cx + w / 2.0 + out_by, "negative", o.wall()),
+        };
+        // on XZ a sketch's y runs down
+        let up = if plane == "XZ" { -1.0 } else { 1.0 };
+        out.push(cmd("sketch.create", json!({"plane": plane, "offset": r4(at), "name": name})));
+        for q in here {
+            let pts: Vec<[f64; 2]> = opening_profile(q.width, q.depth).into_iter()
+                .map(|[u, v]| [r4(q.mid + u), r4(up * (rim + v))]).collect();
+            out.push(cmd("sketch.line", json!({"points": pts, "closed": true})));
+        }
+        out.push(cmd("sketch.finish", json!({})));
+        out.push(extrude(&name, out_by + thick.max(lip) + past, Op::Cut(&o.name), None, dir));
+    }
+}
+
+/// An opening's outline, along the wall from its middle and up from the rim: sides leaning in, the
+/// bottom corners rounded. It runs 1 mm over the rim, straight up.
+fn opening_profile(width: f64, depth: f64) -> Vec<[f64; 2]> {
+    let half = width / 2.0;
+    let lean = CUTOUT_LEAN.min(0.4 * half / depth);
+    // the corner between side and bottom turns by less than 90 degrees, as the side leans
+    let turn = std::f64::consts::FRAC_PI_2 - lean.atan();
+    let bottom = half - lean * depth;
+    // how far from the corner its round starts, along the side and the bottom
+    let r = CUTOUT_R.min(0.8 * bottom.min(depth) / (turn / 2.0).tan());
+    let centre = [bottom - r * (turn / 2.0).tan(), r - depth];
+    let right = (0..=CUTOUT_STEPS).map(|i| {
+        // from the bottom round to the side
+        let a = turn * i as f64 / CUTOUT_STEPS as f64;
+        [centre[0] + r * a.sin(), centre[1] - r * a.cos()]
+    });
+    let mut pts: Vec<[f64; 2]> = right.collect();
+    pts.extend([[half, 0.0], [half, 1.0]]);
+    let left: Vec<[f64; 2]> = pts.iter().rev().map(|&[u, v]| [-u, v]).collect();
+    pts.extend(left);
+    pts
 }
 
 /// The honeycomb: SolidCraft's cell grid, cut from the outside of each wall just through it. The
@@ -1583,7 +1720,7 @@ mod tests {
         BinOptions { nx, ny, pitch: [PITCH; 2], units: units as f64, sized_units: units as f64, magnets: true, magnet: MAGNET, screws: false, div_x: 1, div_y: 0, lip: true, lip_notches: false, solid: false, eco: false, fill: 0.0, scoop: 0.0, scoop_auto: false, label: false, label_w: LABEL_W, sticker: false,
             label_text: vec![], text_size: 0.0, text_height: 0.4, flush: false, engraved: false, outline: false, icon: None, font: String::new(), filler: [0.0; 4], wall: 0.0,
                      origin: [0.0, 0.0], name: "Bin".into(), lid: Lid::None, lid_fit: LID_FIT, leave_out: vec![], comps: vec![], clearance: CLEARANCE, half: [false; 2],
-                     honeycomb: None, holder: None, holder_depth: 0.0, holder_gap: crate::holders::GAP }
+                     honeycomb: None, cutout: None, holder: None, holder_depth: 0.0, holder_gap: crate::holders::GAP }
     }
 
     fn circles(c: &[Value]) -> Vec<(f64, f64)> {

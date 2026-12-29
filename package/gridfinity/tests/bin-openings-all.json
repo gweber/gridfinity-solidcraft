@@ -1,0 +1,19 @@
+{
+  "entry": "bin",
+  "params": {
+    "width": 2,
+    "depth": 2,
+    "height": 6,
+    "dividers_x": 1,
+    "wall_openings": "All four walls"
+  },
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 50052.116
+      }
+    },
+    "tolerance": 0.0001
+  }
+}

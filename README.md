@@ -89,6 +89,17 @@ one undo step, editable afterwards, and they keep working without the plugin.
   | A 3 × 2 × 6 bin with honeycomb walls | A holder for AA batteries |
   |---|---|
   | ![Honeycomb bin](docs/images/bin-honeycomb.png) | ![AA battery holder](docs/images/bin-holder-aa.png) |
+- **Wall openings** (`wall_openings`: "Front", "Back", "Front and back", "Left and right" or "All four
+  walls"): an opening from the rim down in each compartment's wall, to reach in and see what's inside,
+  with sides that lean in and rounded bottom corners. **Opening width** (`wall_openings_width`) and
+  **Opening depth** (`wall_openings_depth`) are worked out from the bin at 0 (60 % of the room, half
+  the height inside), and 8 mm or more otherwise. They stay clear of dividers, corners, a scoop and
+  a label tab, and move up with the rim when the height changes in Parameters. Hollow and eco bins
+  only, without cells left out; a wall with openings gets no honeycomb.
+- **Pockets of your own size** (`holder`: "Own size, round", "Own size, rectangular" or "Own size,
+  hexagonal"): as the holders above, with pockets of `holder_size_x` (and `holder_size_y` for
+  rectangular ones), 1 to 200 mm, 20 mm deep unless `holder_depth` says otherwise. The size is the
+  pocket's own, so add the room to lift things out.
 - **Lids** (`lid`: "None", "Flat" or "Stackable"): a lid made beside the bin, ready to print. Its
   plug is shaped like the inside of the stacking lip, a little smaller (`lid_fit`, 0.15 mm on each
   side by default, where a stacked bin has 0.25), so it sits in the lip and stays on by friction;
@@ -354,7 +365,8 @@ Dimensions follow the Gridfinity spec as implemented in gridfinity-rebuilt-opens
 ([research/SPEC.md](research/SPEC.md)). Every shape was checked by exporting STL from SolidCraft and
 measuring its cross-sections. Not yet printed: please report how it fits.
 
-> Status: 1.8.0. Needs SolidCraft 0.53.0 or newer: the panel's Select and Delete buttons act on the
+> Status: 1.8.0+taro.1, a local build of 1.8.0 with wall openings and own-size pockets; it does not
+> offer updates, as they would replace it. Needs SolidCraft 0.53.0 or newer: the panel's Select and Delete buttons act on the
 > row picked in its table, which 0.53 sends, and 0.53 keeps the panel's own buttons out of the
 > Plugins group. For SolidCraft 0.52 use [1.7.2](../../releases/tag/v1.7.2); for 0.50 or 0.51,
 > [1.7.1](../../releases/tag/v1.7.1); for 0.49.1, [1.7.0](../../releases/tag/v1.7.0).
