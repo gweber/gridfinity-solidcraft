@@ -1,0 +1,19 @@
+{
+  "entry": "bin",
+  "params": {
+    "width": 2,
+    "depth": 1,
+    "height": 3,
+    "feet": "Half (place it in half steps)",
+    "inside": "Eco (thin walls, hollow feet)"
+  },
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 9582.744
+      }
+    },
+    "tolerance": 0.0001
+  }
+}

@@ -9,6 +9,7 @@
 //! are the rows joined, once.
 
 use crate::geometry::{
+    Seat,
     block_holes, block_rrects, circle, cmd, extrude, pattern, r4, sketch, Block, Op, HALF_PITCH,
     PITCH, PLATE_PROFILE, PLATE_R, PLATE_RIM, PLATE_SCREW_D, PLATE_SCREW_HEAD_D,
 };
@@ -49,17 +50,93 @@ pub fn lean(tab_h: f64) -> f64 {
 /// Height of a baseplate: an open frame is just the pocket profile high (the pockets end at its
 /// underside); a solid one keeps a floor, thicker with magnet or screw holes. With both, the
 /// countersink sits under the magnet hole with 0.6 mm between them for the magnet to rest on.
-pub fn plate_height(open: bool, magnets: bool, screws: bool, magnet_depth: f64) -> f64 {
+/// Butterfly connectors and thumbscrews (`thick`) need a floor of at least FLOOR_MIN.
+pub fn plate_height(open: bool, magnets: bool, screws: bool, magnet_depth: f64, thick: bool) -> f64 {
     let (a, m, c) = PLATE_PROFILE;
     let depth = a + m + c;
     if open {
         return depth - PLATE_RIM;
     }
-    depth + match (magnets, screws) {
+    let floor = match (magnets, screws) {
         (true, true) => magnet_depth + SCREW_SINK + 0.6,
         (false, false) => 0.35,
         _ => magnet_depth + 0.6,
+    };
+    depth + if thick { floor.max(FLOOR_MIN - PLATE_RIM) } else { floor }
+}
+
+/// The least floor with connectors or thumbscrews (mm).
+const FLOOR_MIN: f64 = 3.0;
+
+/// The bottom of the pockets in a plate `h` high: the thickness of its floor.
+fn pocket_floor(h: f64) -> f64 {
+    let (a, m, c) = PLATE_PROFILE;
+    h - (a + m + c - PLATE_RIM)
+}
+
+/// A butterfly connector, half of which goes into the pocket in the middle of a cell's side, from
+/// below. The sizes are Gridfinity Refined's, so its connectors fit these plates and these fit its
+/// plates. From the seam: half as wide as NECK up to NECK_LEN, then out to WING at FLARE, and on to
+/// REACH (all mm).
+const NECK: f64 = 2.9;
+const NECK_LEN: f64 = 3.05;
+pub(crate) const WING: f64 = 6.8;
+const FLARE: f64 = 5.98;
+pub(crate) const REACH: f64 = 8.5;
+const CONNECTOR_H: f64 = 2.8;
+/// The gap round a connector in its pocket.
+const POCKET_FIT: f64 = 0.12;
+/// Half the window under a pocket of a skeletonized plate with connectors, on the 42 mm grid, and how far
+/// from a magnet's seat a diagonal slot runs to be open to it over its whole width.
+const WINDOW: f64 = 8.7;
+const WINDOW_SLOT: f64 = 9.4;
+
+/// Half a connector (or, `grow` bigger, its pocket) from `at` on the seam, reaching along `dir`.
+/// It starts on the seam; the pocket a little before it, to cut the plate's edge cleanly.
+fn butterfly(at: [f64; 2], dir: [f64; 2], grow: f64) -> Vec<[f64; 2]> {
+    let start = if grow > 0.0 { -0.5 } else { 0.0 };
+    // the slope moves out square to itself, which is this much along the seam's normal
+    let (du, dv) = (FLARE - NECK_LEN, WING - NECK);
+    let shift = grow * (du.hypot(dv) - du) / dv;
+    let half = [[start, NECK + grow], [NECK_LEN - shift, NECK + grow], [FLARE - shift, WING + grow], [REACH + grow, WING + grow]];
+    let (mut a, mut b): (Vec<_>, Vec<_>) = (Vec::new(), Vec::new());
+    for [u, v] in half {
+        a.push([r4(at[0] + u * dir[0] - v * dir[1]), r4(at[1] + u * dir[1] + v * dir[0])]);
+        b.push([r4(at[0] + u * dir[0] + v * dir[1]), r4(at[1] + u * dir[1] - v * dir[0])]);
     }
+    b.reverse();
+    a.extend(b);
+    a
+}
+
+/// One connector as a body of its own, its middle at `c`. Two plates take one in each cell side.
+pub(crate) fn connector(out: &mut Vec<Value>, name: &str, c: [f64; 2]) {
+    // both halves in one outline: the second runs on from the first's end on the seam
+    let mut pts = butterfly(c, [0.0, 1.0], 0.0);
+    pts.extend(butterfly(c, [0.0, -1.0], 0.0));
+    // the two meet on the seam, in the same two points
+    pts.dedup();
+    if pts.first() == pts.last() {
+        pts.pop();
+    }
+    sketch(out, 0.0, name, vec![polygon(&pts)]);
+    out.push(extrude(name, CONNECTOR_H, Op::New(name), None, ""));
+}
+
+/// The hole for a thumbscrew in the middle of a cell and the countersink its head draws into, from
+/// below: the head ends up inside the floor, whatever the floor's thickness.
+fn screw_seat(out: &mut Vec<Value>, target: &str, name: &str, c: [f64; 2], floor: f64) {
+    let (hole, sink) = (8.0, 1.4);
+    // the head's cone meets this one with its top a little below the floor's: drawn up it holds the
+    // plate against the foot and doesn't run into the foot's thread. Straight down from there
+    let low = floor - 1.15 - sink;
+    sketch(out, 0.0, &format!("{name} hole"), vec![circle(c[0], c[1], 2.0 * hole)]);
+    out.push(extrude(&format!("{name} hole"), floor + 0.1, Op::Cut(target), None, "positive"));
+    sketch(out, 0.0, &format!("{name} head"), vec![circle(c[0], c[1], 2.0 * (hole + sink))]);
+    out.push(extrude(&format!("{name} head"), low, Op::Cut(target), None, "positive"));
+    sketch(out, low, name, vec![circle(c[0], c[1], 2.0 * (hole + sink))]);
+    // the cone runs on a little into the hole, so it doesn't end on the hole's edge
+    out.push(extrude(name, sink + 0.1, Op::Cut(target), Some(-45.0), "positive"));
 }
 
 /// Depth of a screw hole's 90° countersink.
@@ -129,8 +206,12 @@ pub struct Piece {
     pub magnets: bool,
     /// Magnet hole diameter and depth (mm).
     pub magnet: [f64; 2],
-    /// The magnets slide into slots and stay without glue, instead of going into open holes.
-    pub slots: bool,
+    /// How the magnets go in.
+    pub seat: Seat,
+    /// The sides with pockets for butterfly connectors (see `POCKET_DEPTH`): left, right, front, back.
+    pub connectors: [bool; 4],
+    /// A hole in the middle of each cell for a thumbscrew that holds the bin from below.
+    pub thumbscrews: bool,
     pub screws: bool,
     pub grid_origin: [f64; 2],
     /// Filler beside the cells: left, right, front, back (mm).
@@ -273,6 +354,13 @@ pub fn piece_commands_seeded(out: &mut Vec<Value>, p: &Piece, seeds: &mut Seeds)
         sketch(out, 0.0, &n("Tabs X"), vec![polygon(&joint_shape(0, x1 + fr, row_c, 0.0))]);
         out.push(extrude(&n("Tabs X"), tab_h, Op::Join(b), lean, ""));
     }
+    let floor = pocket_floor(h);
+    let sides: Vec<_> = [(p.connectors[0], x0, 1.0), (p.connectors[1], x1, -1.0)].iter().filter(|s| s.0)
+        .map(|&(_, x, s)| polygon(&butterfly([x, row_c], [s, 0.0], POCKET_FIT))).collect();
+    if !sides.is_empty() {
+        sketch(out, 0.0, &n("Connector pockets X"), sides);
+        out.push(extrude(&n("Connector pockets X"), floor, Op::Cut(b), None, ""));
+    }
     // every row; then the first (front) and last (back) rows get their own things
     let last = if ny > 1 {
         out.push(cmd("solid.pattern.rectangular", json!({"bodies": [b], "dir1": [0, 1, 0], "count1": ny, "spacing1": r4(py)})));
@@ -325,9 +413,17 @@ pub fn piece_commands_seeded(out: &mut Vec<Value>, p: &Piece, seeds: &mut Seeds)
         sketch(out, 0.0, &n("Tabs Y"), v);
         out.push(extrude(&n("Tabs Y"), tab_h, Op::Join(last), lean, ""));
     }
+    for (on, body, y, s, side) in [(p.connectors[2], b, front, 1.0, "front"), (p.connectors[3], last, back, -1.0, "back")] {
+        if on {
+            let name = n(&format!("Connector pockets {side}"));
+            let mut v = vec![polygon(&butterfly([col_c, y], [0.0, s], POCKET_FIT))];
+            v.extend(pattern(nx, px, 1, 0.0));
+            sketch(out, 0.0, &name, v);
+            out.push(extrude(&name, floor, Op::Cut(body), None, ""));
+        }
+    }
     // half-grid holes differ from row to row, so they go into each row now
     let rows: Vec<&str> = if ny > 1 { vec![b, "@created"] } else { vec![b] };
-    let floor = h - (PLATE_PROFILE.0 + PLATE_PROFILE.1 + PLATE_PROFILE.2 - PLATE_RIM);
     if p.magnets && half {
         sketch(out, floor, &n("Magnets"), block_holes(p.cells, p.grid_origin, p.magnet[0]));
         let mut e = extrude(&n("Magnets"), p.magnet[1], Op::Cut(b), None, "negative");
@@ -461,12 +557,15 @@ pub fn first_cell(out: &mut Vec<Value>, p: &Piece) {
     let last = if p.open { a + 0.2 } else { a };
     out.push(extrude(&n("Pocket3"), last, Op::Cut(b), Some(-45.0), "negative"));
     let half = px == crate::geometry::HALF_PITCH || py == crate::geometry::HALF_PITCH;
-    let floor = h - (a + m + c - rim);
-    if p.magnets && p.slots {
+    let floor = pocket_floor(h);
+    let connectors = p.connectors.contains(&true);
+    if p.magnets && p.seat == Seat::Slots {
         // open to the cut in the middle of the pocket, which leaves this pad round the seat
-        let open = p.skeleton.then(|| crate::geometry::skeleton_pad(true, p.magnet[0], p.screws) + 0.5);
+        let open = p.skeleton.then(|| if connectors { WINDOW_SLOT } else { crate::geometry::skeleton_pad(true, p.magnet[0], p.screws) + 0.5 });
         let z = floor - crate::geometry::SLOT_SKIN - p.magnet[1];
-        crate::geometry::slot_commands(out, b, &n("Magnet slots"), one, p.grid_origin, p.magnet, z, open);
+        crate::geometry::slot_commands(out, b, &n("Magnet slots"), one, p.grid_origin, p.magnet, z, open, connectors);
+    } else if p.magnets && p.seat == Seat::PressIn {
+        crate::geometry::press_commands(out, b, &n("Magnet holes"), one, p.grid_origin, p.magnet);
     } else if p.magnets && !half {
         sketch(out, floor, &n("Magnets"), block_holes(one, p.grid_origin, p.magnet[0]));
         out.push(extrude(&n("Magnets"), p.magnet[1], Op::Cut(b), None, "negative"));
@@ -474,13 +573,23 @@ pub fn first_cell(out: &mut Vec<Value>, p: &Piece) {
     if p.screws && !half {
         screw_holes(out, b, one, p.grid_origin, floor, json!([b]));
     }
+    let centre = [corner[0] + px / 2.0, corner[1] + py / 2.0];
+    if p.thumbscrews {
+        screw_seat(out, b, &n("Thumbscrew seat"), centre, floor);
+    }
+    // With connectors the arms of the cross would open into their pockets: a window in the middle
+    if p.skeleton && connectors {
+        let (hx, hy) = (px / 2.0 - PITCH / 2.0 + WINDOW, py / 2.0 - PITCH / 2.0 + WINDOW);
+        sketch(out, -0.5, &n("Skeleton"), vec![cmd("sketch.rectangle.two_point",
+            json!({"p0": [r4(centre[0] - hx), r4(centre[1] - hy)], "p1": [r4(centre[0] + hx), r4(centre[1] + hy)]}))]);
+        out.push(extrude(&n("Skeleton"), floor + 0.6, Op::Cut(b), None, "positive"));
+    }
     // Skeletonized: the floor under the pocket cut away from below, up into the pocket, but for
     // a pad round each hole (checked when parsed: four holes per pocket)
-    if p.skeleton {
+    if p.skeleton && !connectors {
         let pad = crate::geometry::skeleton_pad(p.magnets, p.magnet[0], p.screws);
         if let Ok(arm) = crate::geometry::skeleton_arms(p.cells.pitch, pad) {
             let inset = a + c + SKELETON_INSET;
-            let centre = [corner[0] + px / 2.0, corner[1] + py / 2.0];
             sketch(out, -0.5, &n("Skeleton"), crate::geometry::skeleton_items(centre, [px / 2.0 - inset, py / 2.0 - inset], arm));
             out.push(extrude(&n("Skeleton"), floor + 0.6, Op::Cut(b), None, "positive"));
         }
@@ -610,7 +719,7 @@ mod tests {
     #[test]
     fn corners_left_by_cells_left_out_are_rounded() {
         // kinghat's plate (#2): 3 x 3 without the back left, the middle and the front right cell
-        let o = BaseplateOptions { nx: 3, ny: 3, pitch: [PITCH; 2], open: false, skeleton: false, magnets: false, magnet: MAGNET, slots: false, screws: false,
+        let o = BaseplateOptions { nx: 3, ny: 3, pitch: [PITCH; 2], open: false, skeleton: false, magnets: false, magnet: MAGNET, seat: Seat::Holes, connectors: false, thumbscrews: false, screws: false,
             filler: [0.0; 4], half_cells: false, origin: [0.0, 0.0], name: "P".into(), leave_out: vec![[1, 3], [2, 2], [3, 1]] };
         let (mut outer, mut inner) = cut_corners(&baseplate_piece(&o));
         let key = |v: &([f64; 2], [f64; 2])| format!("{:?}", v);
@@ -631,7 +740,7 @@ mod tests {
     }
 
     fn plate(magnets: bool, screws: bool, pitch: f64) -> Vec<Value> {
-        let o = BaseplateOptions { nx: 2, ny: 3, pitch: [pitch; 2], open: false, skeleton: false, magnets, magnet: MAGNET, slots: false, screws, filler: [0.0; 4],
+        let o = BaseplateOptions { nx: 2, ny: 3, pitch: [pitch; 2], open: false, skeleton: false, magnets, magnet: MAGNET, seat: Seat::Holes, connectors: false, thumbscrews: false, screws, filler: [0.0; 4],
             half_cells: false, origin: [0.0, 0.0], name: "P".into(), leave_out: vec![] };
         let mut out = Vec::new();
         piece_commands(&mut out, &baseplate_piece(&o));
@@ -654,11 +763,11 @@ mod tests {
     #[test]
     fn a_floor_holds_the_countersink_and_the_magnet_above_it() {
         let depth = PLATE_PROFILE.0 + PLATE_PROFILE.1 + PLATE_PROFILE.2;
-        assert!((plate_height(false, false, true, MAGNET_DEPTH) - plate_height(false, true, false, MAGNET_DEPTH)).abs() < 1e-9);
-        let floor = plate_height(false, true, true, MAGNET_DEPTH) - depth + PLATE_RIM;
+        assert!((plate_height(false, false, true, MAGNET_DEPTH, false) - plate_height(false, true, false, MAGNET_DEPTH, false)).abs() < 1e-9);
+        let floor = plate_height(false, true, true, MAGNET_DEPTH, false) - depth + PLATE_RIM;
         // under the magnet hole: the countersink, then 0.6 mm for the magnet to rest on
         assert!((floor - MAGNET_DEPTH - SCREW_SINK - 0.65).abs() < 1e-9);
-        assert!((plate_height(true, false, true, MAGNET_DEPTH) - plate_height(true, false, false, MAGNET_DEPTH)).abs() < 1e-9);
+        assert!((plate_height(true, false, true, MAGNET_DEPTH, false) - plate_height(true, false, false, MAGNET_DEPTH, false)).abs() < 1e-9);
         assert!((SCREW_SINK - 1.7).abs() < 1e-9);
     }
 

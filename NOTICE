@@ -5,3 +5,10 @@ included unchanged so the plugin can be built.
 Gridfinity is by Zack Freedman. The dimensions in research/SPEC.md are taken from
 gridfinity-rebuilt-openscad by Kenneth Hodson (MIT), https://github.com/kennetek/gridfinity-rebuilt-openscad.
 No code from either project is included.
+
+This is a fork of gridfinity-solidcraft by tharje (MIT), https://github.com/tharje/gridfinity-solidcraft.
+
+The butterfly connectors, thumbscrews, side slots and press-in magnet holes follow ideas and sizes
+from Gridfinity Refined by grizzie17, and the groove that lets a magnet out of its slot follows an
+idea from the side plugged magnet bases by JBoe. The geometry here is written anew from
+measurements, so that parts fit together; no model, mesh, drawing or code of either is included.

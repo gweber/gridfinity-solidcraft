@@ -9,7 +9,7 @@ pub mod panel;
 pub mod plate;
 
 use drawer::{drawer_commands, DrawerOptions, Filler, LAYOUT_GAP};
-use geometry::{baseplate_commands, bin_commands, Lid, bin_inside_top, bin_size, bin_wall, label_areas, label_size, text_depth, BaseplateOptions, BinOptions, FLOOR_Z, HALF_PITCH, PITCH, UNIT_H};
+use geometry::{baseplate_commands, bin_commands, Lid, bin_inside_top, bin_size, bin_wall, label_areas, label_size, text_depth, BaseplateOptions, BinOptions, Seat, FLOOR_Z, HALF_PITCH, PITCH, UNIT_H};
 use serde_json::{Map, Value};
 use serde_json::json;
 
@@ -129,20 +129,22 @@ pub fn wants_free_spot(params: &Value) -> Result<bool, String> {
     Ok(free && get_origin(p)? == [0.0, 0.0])
 }
 
-/// The size of the ground a new part takes from its corner (mm, X and Y): a bin with its lid
-/// beside it, a base plate with its filler.
+/// The size of the ground a new part takes from its corner (mm, X and Y): a bin with its lid and
+/// thumbscrew beside it, a base plate with its filler and connector.
 pub fn footprint(entry: &str, params: &Value) -> Result<[f64; 2], String> {
     match entry {
         "bin" => {
             let o = parse_bin(params)?;
             let [w, d, _] = bin_size(&o);
             let lid = if o.lid == Lid::None { 0.0 } else { geometry::LID_GAP + w };
-            Ok([w + 2.0 * o.clearance + lid, d + 2.0 * o.clearance])
+            let screw = if o.thumbscrews { geometry::PART_GAP + 2.0 * geometry::HEAD_R } else { 0.0 };
+            Ok([w + 2.0 * o.clearance + lid + screw, d + 2.0 * o.clearance])
         }
         _ => {
             let o = parse_baseplate(params)?;
             let [fl, fr, ff, fb] = o.filler;
-            Ok([o.pitch[0] * o.nx as f64 + fl + fr, o.pitch[1] * o.ny as f64 + ff + fb])
+            let connector = if o.connectors { geometry::PART_GAP + 2.0 * plate::WING } else { 0.0 };
+            Ok([o.pitch[0] * o.nx as f64 + fl + fr + connector, o.pitch[1] * o.ny as f64 + ff + fb])
         }
     }
 }
@@ -266,6 +268,10 @@ fn get_cutout(p: &Map<String, Value>) -> Result<Option<geometry::Cutout>, String
     Ok(Some(geometry::Cutout { walls, width: size("wall_openings_width", "width")?, depth: size("wall_openings_depth", "depth")? }))
 }
 
+/// The feet under whole cells as the form names them.
+pub const WHOLE_FEET: &str = "Whole";
+pub const HALF_FEET: &str = "Half (place it in half steps)";
+
 pub fn parse_bin(params: &Value) -> Result<BinOptions, String> {
     let empty = Map::new();
     let p = params.as_object().unwrap_or(&empty);
@@ -356,7 +362,14 @@ pub fn parse_bin(params: &Value) -> Result<BinOptions, String> {
         sized_units: units,
         magnets: get_b(p, &["holes_magnet", "magnets"], false)?,
         magnet: get_magnet(p)?,
-        slots: get_slots(p)?,
+        seat: get_seat(p, Seat::SideSlots)?,
+        thumbscrews: get_b(p, &["thumbscrews"], false)?,
+        half_feet: match p.get("feet") {
+            None | Some(Value::Null) => false,
+            Some(Value::String(s)) if s.to_ascii_lowercase().starts_with("half") => true,
+            Some(Value::String(s)) if s.to_ascii_lowercase().starts_with("whole") => false,
+            _ => return Err(format!("Feet must be \"{WHOLE_FEET}\" or \"{HALF_FEET}\"")),
+        },
         screws: get_b(p, &["holes_screw", "screws"], false)?,
         div_x: get_u(p, "dividers_x", 0, 0, MAX_DIVIDERS)?,
         div_y: get_u(p, "dividers_y", 0, 0, MAX_DIVIDERS)?,
@@ -414,8 +427,17 @@ pub fn parse_bin(params: &Value) -> Result<BinOptions, String> {
         holder_depth: get_mm(p, "holder_depth", 0.0, 0.0, UNIT_H * MAX_UNITS as f64)?,
         holder_gap: get_mm(p, "holder_gap", holders::GAP, 0.8, 50.0)?,
     };
-    if (half_x || half_y) && o.slots {
-        return Err("Magnet slots need whole cells: make the bin 1, 2, 3 ... cells, or choose Magnets go in \"Holes\".".into());
+    if (half_x || half_y || o.half_feet) && o.seat != Seat::Holes {
+        return Err("Magnets without glue need whole feet: make the bin 1, 2, 3 ... cells with whole feet, or choose Magnets go in \"Holes\".".into());
+    }
+    if o.half_feet && !o.leave_out.is_empty() {
+        return Err(format!("Half feet and Leave out cells don't go together: use one or the other, or Feet \"{WHOLE_FEET}\"."));
+    }
+    if o.half_feet && pitch != [PITCH; 2] {
+        return Err(format!("Half feet are for the 42 mm grid: choose Grid size \"42 mm (full)\", or Feet \"{WHOLE_FEET}\"."));
+    }
+    if o.thumbscrews && (eco || o.half_feet || !whole_cells(p)?) {
+        return Err("Thumbscrews need whole, solid feet of 42 mm or more: turn Thumbscrews off, or choose Inside \"Hollow\" and whole feet on the 42 mm grid.".into());
     }
     if (half_x || half_y) && !o.leave_out.is_empty() {
         return Err("A bin a half cell wider or deeper can't leave cells out: use whole cells, or leave out none".into());
@@ -598,30 +620,76 @@ fn get_plate_holes(p: &Map<String, Value>, open: bool) -> Result<(bool, bool), S
     Ok((magnets, screws))
 }
 
-/// The magnet slots as the forms name them, and the open holes.
-pub const HOLES_STYLE: &str = "Holes";
-pub const SLOTS_STYLE: &str = "Slots (snap in, no glue)";
+/// How the magnets go in, as the forms name it.
+pub const SEATS: [(&str, Seat); 4] = [
+    ("Holes", Seat::Holes),
+    ("Slots (snap in, no glue)", Seat::Slots),
+    ("Side slots (from the outside, no glue)", Seat::SideSlots),
+    ("Press in from below (no glue)", Seat::PressIn),
+];
 
-/// Whether the magnets go into slots. A slot needs room beside the magnet: a cell of 42 mm or more,
-/// and no screw hole in the same spot.
-fn get_slots(p: &Map<String, Value>) -> Result<bool, String> {
-    let slots = match p.get("magnet_style") {
-        None | Some(Value::Null) => false,
-        Some(Value::String(s)) if s.to_ascii_lowercase().starts_with("hole") => false,
-        Some(Value::String(s)) if s.to_ascii_lowercase().starts_with("slot") => true,
-        _ => return Err(format!("Magnets go in must be \"{HOLES_STYLE}\" or \"{SLOTS_STYLE}\"")),
-    };
-    if !slots || !get_b(p, &["holes_magnet", "magnets"], false)? {
-        return Ok(false);
+pub fn seat_name(seat: Seat) -> &'static str {
+    SEATS.iter().find(|s| s.1 == seat).map_or("", |s| s.0)
+}
+
+/// How the magnets go in: `other` is the way only this part has, a bin's side slots or a plate's
+/// press-in holes. All but the plain holes need cells of 42 mm or more, and take the place of the
+/// screw holes.
+fn get_seat(p: &Map<String, Value>, other: Seat) -> Result<Seat, String> {
+    let choices = [Seat::Holes, Seat::Slots, other];
+    // scripts may give the first word or two
+    let seat = match p.get("magnet_style") {
+        None | Some(Value::Null) => Some(Seat::Holes),
+        Some(Value::String(s)) if s.trim().len() >= 4 => {
+            let s = s.trim().to_ascii_lowercase();
+            choices.into_iter().find(|&c| seat_name(c).to_ascii_lowercase().starts_with(&s))
+        }
+        _ => None,
+    }.ok_or_else(|| format!("Magnets go in must be {}", choices.map(|c| format!("\"{}\"", seat_name(c))).join(", ")))?;
+    if seat == Seat::Holes || !get_b(p, &["holes_magnet", "magnets"], false)? {
+        return Ok(Seat::Holes);
     }
-    if get_pitch(p)?.iter().any(|&s| s < geometry::PITCH) {
-        return Err("Magnet slots need cells of 42 mm or more: use the 42 mm grid, or choose Magnets go in \"Holes\".".into());
+    if !whole_cells(p)? {
+        return Err("Magnets without glue need cells of 42 mm or more: use the 42 mm grid, or choose Magnets go in \"Holes\".".into());
     }
     if get_b(p, &["holes_screw", "screws"], false)? {
-        return Err("Magnet slots take the place of the screw holes: turn Screw holes off, or choose Magnets go in \"Holes\".".into());
+        return Err("Magnets without glue take the place of the screw holes: turn Screw holes off, or choose Magnets go in \"Holes\".".into());
     }
-    Ok(true)
+    Ok(seat)
 }
+
+/// Whether the cells are 42 mm or more both ways.
+fn whole_cells(p: &Map<String, Value>) -> Result<bool, String> {
+    Ok(get_pitch(p)?.iter().all(|&s| s >= PITCH))
+}
+
+/// A plate's butterfly connectors and thumbscrew holes, once the rest is known to be valid.
+fn get_joining(p: &Map<String, Value>, open: bool, skeleton: bool, seat: Seat) -> Result<(bool, bool), String> {
+    let (connectors, thumbscrews) = (get_b(p, &["connectors"], false)?, get_b(p, &["thumbscrews"], false)?);
+    for (on, what) in [(connectors, "Butterfly connectors"), (thumbscrews, "Thumbscrews")] {
+        if on && open {
+            return Err(format!("{what} need a floor: choose Bottom \"Solid\"{}, or turn them off", if connectors && !thumbscrews { " or \"Skeletonized\"" } else { "" }));
+        }
+        if on && !whole_cells(p)? {
+            return Err(format!("{what} need cells of 42 mm or more: use the 42 mm grid, or turn them off"));
+        }
+    }
+    if thumbscrews && skeleton {
+        return Err("Thumbscrews hold on to the middle of the floor, which a skeletonized bottom cuts away: choose Bottom \"Solid\", or turn them off".into());
+    }
+    if connectors && seat == Seat::Slots {
+        if thumbscrews {
+            return Err(format!("Slots, butterfly connectors and thumbscrews don't fit in one floor: choose Magnets go in \"{}\", or turn one of the others off", seat_name(Seat::PressIn)));
+        }
+        if get_magnet(p)?[0] > MAX_SLOT_BESIDE_CONNECTORS {
+            return Err(format!("Beside butterfly connectors a slot has room for a magnet hole up to {MAX_SLOT_BESIDE_CONNECTORS} mm across: make it smaller, or choose Magnets go in \"{}\"", seat_name(Seat::PressIn)));
+        }
+    }
+    Ok((connectors, thumbscrews))
+}
+
+/// The widest magnet hole whose slot leaves a wall to the connectors' pockets (mm).
+const MAX_SLOT_BESIDE_CONNECTORS: f64 = 6.6;
 
 /// The magnet holes' diameter and depth: 6.5 x 2.4 mm for 6 x 2 mm magnets unless set, for
 /// magnets that come a little bigger or smaller. At most 8 mm across, so a bin's foot keeps a
@@ -674,7 +742,10 @@ pub fn parse_baseplate(params: &Value) -> Result<BaseplateOptions, String> {
     let ny = get_u(p, "depth", 3, 1, max_cells(pitch[1]))?;
     let (open, skeleton) = get_bottom(p)?;
     let (magnets, screws) = get_plate_holes(p, open)?;
-    if skeleton {
+    let seat = get_seat(p, Seat::PressIn)?;
+    let (connectors, thumbscrews) = get_joining(p, open, skeleton, seat)?;
+    // with connectors the floor is kept round their pockets, holes or not
+    if skeleton && !connectors {
         check_skeleton(pitch, magnets, get_magnet(p)?[0], screws)?;
     }
     let half = grid_label(pitch);
@@ -687,7 +758,9 @@ pub fn parse_baseplate(params: &Value) -> Result<BaseplateOptions, String> {
         skeleton,
         magnets,
         magnet: get_magnet(p)?,
-        slots: get_slots(p)?,
+        seat,
+        connectors,
+        thumbscrews,
         screws,
         filler: [
             get_mm(p, "filler_left", 0.0, 0.0, MAX_FILLER)?,
@@ -962,7 +1035,10 @@ pub fn parse_drawer(params: &Value) -> Result<DrawerOptions, String> {
     let bed = [get_mm(p, "printer_x", 256.0, 50.0, MAX_DRAWER)?, get_mm(p, "printer_y", 256.0, 50.0, MAX_DRAWER)?];
     let (open, skeleton) = get_bottom(p)?;
     let (magnets, screws) = get_plate_holes(p, open)?;
-    if skeleton {
+    let seat = get_seat(p, Seat::PressIn)?;
+    let (connectors, thumbscrews) = get_joining(p, open, skeleton, seat)?;
+    // with connectors the floor is kept round their pockets, holes or not
+    if skeleton && !connectors {
         check_skeleton(pitch, magnets, get_magnet(p)?[0], screws)?;
     }
     let piece = get_u(p, "piece", 0, 0, 999)?;
@@ -977,7 +1053,9 @@ pub fn parse_drawer(params: &Value) -> Result<DrawerOptions, String> {
         skeleton,
         magnets,
         magnet: get_magnet(p)?,
-        slots: get_slots(p)?,
+        seat,
+        connectors,
+        thumbscrews,
         screws,
         origin: get_origin(p)?,
         // in a picked drawer (or one made again from its outline) the pieces lie together, as
@@ -985,7 +1063,7 @@ pub fn parse_drawer(params: &Value) -> Result<DrawerOptions, String> {
         gap: if picked_floor(params).is_some() || p.get("floor_outline").is_some_and(|v| v.is_array()) { 0.0 } else { LAYOUT_GAP },
         name: get_name(p, &format!("Gridfinity{half} drawer {}x{}", drawer[0], drawer[1]))?,
         piece,
-        dovetails: get_b(p, &["dovetails"], true)?,
+        dovetails: get_b(p, &["dovetails"], true)? && !connectors,
         dovetail_fit: get_mm(p, "dovetail_fit", plate::CLEARANCE, 0.05, plate::MAX_FIT)?,
         leave_out: get_leave_out(p, u32::MAX, u32::MAX, "drawer")?,
         outline: p.get("floor_outline").and_then(|v| v.as_array()).into_iter().flatten().filter_map(|s| {
@@ -1185,6 +1263,12 @@ impl Runner {
                 None => {}
             }
         }
+        // the faces a thread goes on name their body too
+        for f in p.get_mut("faces").and_then(|v| v.as_array_mut()).into_iter().flatten() {
+            if let Some(s) = f["body"].as_str() {
+                f["body"] = json!(body(s));
+            }
+        }
         // `{Height_units}` in an expression: the parameter's name in the design
         if !self.params.is_empty() {
             for (key, v) in p.as_object_mut().into_iter().flatten() {
@@ -1360,7 +1444,7 @@ pub fn apply_edits(params: &Value, edits: &Value) -> Value {
     if let Some(v) = edits.get("inside_label_tab_width").and_then(|v| v.as_f64()).filter(|&v| v > 0.0) {
         p["inside_label_tab_width"] = json!(v);
     }
-    for key in ["inside", "inside_label_text_style", "inside_label_icon", "wall_pattern", "wall_openings", "holder", "magnet_style"] {
+    for key in ["inside", "inside_label_text_style", "inside_label_icon", "wall_pattern", "wall_openings", "holder", "magnet_style", "feet"] {
         if let Some(v) = edits.get(key).and_then(|v| v.as_str()).filter(|&v| v != KEEP) {
             p[key] = json!(v);
         }
@@ -1400,7 +1484,7 @@ pub fn apply_edits(params: &Value, edits: &Value) -> Value {
         Some(f) if !f.is_empty() => p["inside_label_text_font"] = json!(f),
         _ => {}
     }
-    for key in ["holes_magnet", "holes_screw", "stacking_lip", "stacking_lip_notches", "inside_label_tab"] {
+    for key in ["holes_magnet", "holes_screw", "thumbscrews", "stacking_lip", "stacking_lip_notches", "inside_label_tab"] {
         match edits.get(key).and_then(|v| v.as_str()) {
             Some("Yes") => p[key] = json!(true),
             Some("No") => p[key] = json!(false),
@@ -1450,7 +1534,7 @@ pub fn edit_keep_fields() -> Value {
            "inside_scoop": KEEP, "inside_scoop_radius": 0, "inside_label_tab": KEEP, "inside_label_tab_width": 0,
            "inside_label_text": "", "inside_label_text_style": KEEP, "inside_label_icon": KEEP, "inside_label_text_size": -1,
            "inside_label_text_height": 0, "inside_label_text_font": "", "holes_magnet": KEEP, "magnet_style": KEEP, "magnet_diameter": 0,
-           "magnet_depth": 0, "holes_screw": KEEP, "stacking_lip": KEEP, "stacking_lip_notches": KEEP,
+           "magnet_depth": 0, "holes_screw": KEEP, "thumbscrews": KEEP, "feet": KEEP, "stacking_lip": KEEP, "stacking_lip_notches": KEEP,
            "wall_pattern": KEEP, "wall_pattern_size": -1, "wall_openings": KEEP, "wall_openings_width": -1, "wall_openings_depth": -1,
            "holder": KEEP, "holder_size_x": 0, "holder_size_y": 0, "holder_depth": -1, "holder_gap": 0})
 }
@@ -1463,7 +1547,7 @@ pub fn preview_params(params: &Value) -> Value {
     // a skeletonized plate is refused without its holes: they are what its floor is kept for
     let skeleton = params.get("bottom").and_then(|v| v.as_str()).is_some_and(|s| s.to_ascii_lowercase().starts_with("skeleton"));
     if let Some(m) = p.as_object_mut() {
-        for key in ["holes_magnet", "magnets", "holes_screw", "screws"] {
+        for key in ["holes_magnet", "magnets", "holes_screw", "screws", "thumbscrews"] {
             if !skeleton && m.contains_key(key) {
                 m.insert(key.into(), json!(false));
             }
@@ -1513,7 +1597,8 @@ pub fn edit_fields(params: &Value) -> Result<Value, String> {
         "inside_label_icon": o.icon.map_or("None", |i| icons::ICONS.iter().find(|x| x.0 == i).map_or("None", |x| x.1)),
         "inside_label_text_size": o.text_size, "inside_label_text_height": o.text_height,
         "inside_label_text_font": o.font,
-        "holes_magnet": yes_no(o.magnets), "magnet_style": if o.slots { SLOTS_STYLE } else { HOLES_STYLE }, "magnet_diameter": o.magnet[0], "magnet_depth": o.magnet[1],
+        "holes_magnet": yes_no(o.magnets), "magnet_style": seat_name(o.seat), "thumbscrews": yes_no(o.thumbscrews),
+        "feet": if o.half_feet { HALF_FEET } else { WHOLE_FEET }, "magnet_diameter": o.magnet[0], "magnet_depth": o.magnet[1],
         "holes_screw": yes_no(o.screws), "stacking_lip": yes_no(o.lip),
         "stacking_lip_notches": yes_no(o.lip_notches),
         "wall_pattern": if o.honeycomb.is_some() { "Honeycomb" } else { "None" },
@@ -2574,14 +2659,14 @@ mod tests {
 
     #[test]
     fn magnet_slots() {
-        let with = |more: Value| { let mut p = json!({"width": 2, "depth": 2, "holes_magnet": true, "magnet_style": SLOTS_STYLE}); p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone()); p };
+        let with = |more: Value| { let mut p = json!({"width": 2, "depth": 2, "holes_magnet": true, "magnet_style": seat_name(Seat::Slots)}); p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone()); p };
         let names = |entry: &str, p: Value| -> Vec<String> { plan(entry, &p).unwrap().1.iter().filter(|c| c["command"] == "sketch.create")
             .filter_map(|c| c["params"]["name"].as_str().and_then(|n| n.find("Magnet").map(|i| n[i..].to_string()))).collect() };
         // a skeletonized plate's slots open into its cut; the others need a way in from below
         let skeleton = json!({"bottom": "Skeletonized (less plastic)"});
-        assert_eq!(names("baseplate", with(skeleton.clone())), ["Magnet slots", "Magnet slots push-out holes"]);
+        assert_eq!(names("baseplate", with(skeleton.clone())), ["Magnet slots", "Magnet slots grooves"]);
         for e in ["bin", "baseplate"] {
-            assert_eq!(names(e, with(json!({}))), ["Magnet slots", "Magnet slots ways in", "Magnet slots push-out holes"]);
+            assert_eq!(names(e, with(json!({}))), ["Magnet slots", "Magnet slots ways in", "Magnet slots grooves"]);
         }
         // the skin over the magnet makes the plate that much thicker
         let h = |p: Value| geometry::baseplate_piece(&parse_baseplate(&p).unwrap()).h;
@@ -2596,10 +2681,67 @@ mod tests {
         assert!(parse_bin(&with(json!({"holes_magnet": false, "holes_screw": true}))).is_ok());
         // Edit bin keeps and changes it
         let p = with(json!({}));
-        assert!(parse_bin(&apply_edits(&p, &edit_fields(&p).unwrap())).unwrap().slots);
-        assert!(!parse_bin(&apply_edits(&p, &json!({"magnet_style": HOLES_STYLE}))).unwrap().slots);
+        assert!(parse_bin(&apply_edits(&p, &edit_fields(&p).unwrap())).unwrap().seat == Seat::Slots);
+        assert!(parse_bin(&apply_edits(&p, &json!({"magnet_style": seat_name(Seat::Holes)}))).unwrap().seat == Seat::Holes);
         // a skeletonized plate can be previewed
         assert!(plan("baseplate", &preview_params(&with(skeleton))).is_ok());
+    }
+
+    #[test]
+    fn magnets_from_the_side_and_pressed_in() {
+        let with = |style: &str| json!({"width": 2, "holes_magnet": true, "magnet_style": style});
+        assert_eq!(parse_bin(&with("Side slots (from the outside, no glue)")).unwrap().seat, Seat::SideSlots);
+        assert_eq!(parse_baseplate(&with("Press in from below (no glue)")).unwrap().seat, Seat::PressIn);
+        assert_eq!(parse_baseplate(&with("press in")).unwrap().seat, Seat::PressIn);
+        // each part has its own ones
+        assert!(parse_bin(&with("Press in from below (no glue)")).unwrap_err().contains("Side slots"));
+        assert!(parse_baseplate(&with("Side slots (from the outside, no glue)")).is_err());
+    }
+
+    #[test]
+    fn connectors_and_thumbscrews_come_with_a_part_beside() {
+        let has = |entry: &str, p: Value, what: &str| plan(entry, &p).unwrap().1.iter().any(|c| c["params"].to_string().contains(what));
+        for (e, field, what) in [("baseplate", "connectors", "Connector"), ("bin", "thumbscrews", "Thumbscrew")] {
+            assert!(has(e, json!({"width": 2, field: true}), what));
+            assert!(!has(e, json!({"width": 2}), what));
+            // the next part keeps clear of it
+            let w = |on: bool| footprint(e, &json!({"width": 2, field: on})).unwrap()[0];
+            assert!(w(true) > w(false) + geometry::PART_GAP);
+        }
+        assert!(has("drawer", json!({"connectors": true}), "Connector"));
+        assert!(!parse_drawer(&json!({"connectors": true})).unwrap().dovetails);
+        for bad in [json!({"connectors": true, "bottom": "Open (frame only)"}), json!({"thumbscrews": true, "bottom": "Skeletonized (less plastic)", "holes_magnet": true}),
+                    json!({"connectors": true, "grid": "21 mm (half)"}),
+                    json!({"connectors": true, "holes_magnet": true, "magnet_style": "Slots", "magnet_diameter": 7}),
+                    json!({"connectors": true, "thumbscrews": true, "holes_magnet": true, "magnet_style": "Slots"})] {
+            assert!(parse_baseplate(&bad).is_err(), "{bad}");
+            assert!(parse_drawer(&bad).is_err(), "{bad}");
+        }
+        assert!(parse_baseplate(&json!({"connectors": true, "thumbscrews": true, "holes_magnet": true, "magnet_style": "Press in"})).is_ok());
+        for bad in [json!({"inside": "Eco (thin walls, hollow feet)"}), json!({"grid": "21 mm (half)"}), json!({"feet": HALF_FEET})] {
+            let mut p = bad.clone();
+            p["thumbscrews"] = json!(true);
+            assert!(parse_bin(&p).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn half_feet_under_whole_cells() {
+        let o = parse_bin(&json!({"width": 2, "depth": 1, "half_depth": true, "feet": HALF_FEET})).unwrap();
+        let b = o.foot_blocks();
+        assert_eq!((b.len(), b[0].nx, b[0].ny, b[0].pitch), (1, 4, 3, [HALF_PITCH; 2]));
+        // the walls stay as they are
+        let whole = parse_bin(&json!({"width": 2, "depth": 1, "half_depth": true, "feet": WHOLE_FEET})).unwrap();
+        assert_eq!(o.outline(), whole.outline());
+        for bad in [json!({"grid": "21 mm (half)"}), json!({"width": 2, "depth": 2, "leave_out": "2-2"}), json!({"holes_magnet": true, "magnet_style": "Slots"}), json!({"feet": "Quarter"})] {
+            let mut p = json!({"feet": HALF_FEET});
+            p.as_object_mut().unwrap().extend(bad.as_object().unwrap().clone());
+            assert!(parse_bin(&p).is_err(), "{bad}");
+        }
+        // Edit bin keeps and changes them
+        let p = json!({"width": 2, "feet": HALF_FEET});
+        assert!(parse_bin(&apply_edits(&p, &edit_fields(&p).unwrap())).unwrap().half_feet);
+        assert!(!parse_bin(&apply_edits(&p, &json!({"feet": WHOLE_FEET}))).unwrap().half_feet);
     }
 
     #[test]
@@ -3434,9 +3576,9 @@ mod tests {
 
     #[test]
     fn a_preview_leaves_the_holes_out_and_nothing_else() {
-        let p = json!({"width": 3, "holes_magnet": true, "holes_screw": true, "inside_label_text": "A"});
+        let p = json!({"width": 3, "holes_magnet": true, "holes_screw": true, "thumbscrews": true, "inside_label_text": "A"});
         let q = preview_params(&p);
-        assert_eq!(q, json!({"width": 3, "holes_magnet": false, "holes_screw": false, "inside_label_text": "A"}));
+        assert_eq!(q, json!({"width": 3, "holes_magnet": false, "holes_screw": false, "thumbscrews": false, "inside_label_text": "A"}));
         assert_eq!(preview_params(&json!({"width": 2})), json!({"width": 2}));
         assert!(plan("baseplate", &preview_params(&json!({"holes_magnet": true}))).is_ok());
     }

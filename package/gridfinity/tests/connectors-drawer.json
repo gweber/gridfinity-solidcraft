@@ -1,0 +1,19 @@
+{
+  "entry": "drawer",
+  "params": {
+    "drawer_width": 400,
+    "drawer_depth": 300,
+    "connectors": true,
+    "bottom": "Skeletonized (less plastic)",
+    "holes_magnet": true,
+    "magnet_style": "Slots (snap in, no glue)"
+  },
+  "expect": {
+    "model": {
+      "total": {
+        "volume_mm3": 395752.383
+      }
+    },
+    "tolerance": 0.0001
+  }
+}

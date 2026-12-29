@@ -1,0 +1,20 @@
+{
+  "entry": "bin",
+  "params": {
+    "width": 1,
+    "half_width": true,
+    "depth": 1,
+    "height": 3,
+    "thumbscrews": true,
+    "lid": "Flat"
+  },
+  "expect": {
+    "model": {
+      "body_count": 3,
+      "total": {
+        "volume_mm3": 25154.758
+      }
+    },
+    "tolerance": 0.0001
+  }
+}

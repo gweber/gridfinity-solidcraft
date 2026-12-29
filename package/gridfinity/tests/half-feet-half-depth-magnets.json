@@ -1,0 +1,21 @@
+{
+  "entry": "bin",
+  "params": {
+    "width": 2,
+    "depth": 1,
+    "half_depth": true,
+    "height": 3,
+    "feet": "Half (place it in half steps)",
+    "holes_magnet": true,
+    "holes_screw": true
+  },
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 28531.346
+      }
+    },
+    "tolerance": 0.0001
+  }
+}
