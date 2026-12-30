@@ -2705,9 +2705,21 @@ mod tests {
             let commands = |p: Value| plan(e, &p).unwrap().1;
             assert_eq!(commands(with(json!({}))), commands(with(json!({"slot_neck": 0.7}))));
             assert_ne!(commands(with(json!({}))), commands(with(json!({"slot_neck": 0.9}))));
-            for bad in [0.3, 1.5] {
+            for bad in [0.3, 2.0] {
                 assert!(plan(e, &with(json!({"slot_neck": bad}))).unwrap_err().contains("slot_neck"));
             }
+        }
+        // the narrow place never reaches into a magnet at the back of its seat, leaves it hardly any
+        // play, and ends before the slot does, whatever the sizes
+        for (d, narrow) in [(3.5, 0.55), (3.5, 1.8), (6.5, 0.7), (6.5, 1.1), (6.5, 1.7), (8.0, 0.55), (8.0, 1.8)] {
+            let c = plan("baseplate", &with(json!({"placement": "At the position", "magnet_diameter": d, "slot_neck": narrow}))).unwrap().1;
+            let i = c.iter().position(|c| c["command"] == "sketch.create" && c["params"]["name"].as_str().unwrap().ends_with("slots")).unwrap();
+            let at = |k: usize| { let p = &c[i + 2]["params"]["points"][k]; [p[0].as_f64().unwrap() - 8.0, 8.0 - p[1].as_f64().unwrap()] };
+            let (inner, outer) = (at(1), at(2));
+            assert!((inner[1] - (d - narrow) / 2.0).abs() < 1e-3 && (outer[1] - inner[1]).abs() < 1e-9 && (outer[0] - inner[0] - 0.8).abs() < 1e-3, "{d} {narrow}");
+            let gap = (inner[0] + 0.25).hypot(inner[1]) - (d / 2.0 - 0.25);
+            assert!(gap > 0.0 && gap < 0.15, "{d} {narrow}: {gap}");
+            assert!(at(3)[0] < d, "{d} {narrow}");
         }
         // how far the groove reaches past the seat's middle, 8 mm in from the cell's edge
         let back = |e: &str| {

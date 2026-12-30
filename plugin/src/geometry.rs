@@ -983,7 +983,16 @@ pub(crate) const SLOT_SKIN: f64 = 0.4;
 /// for a 6 mm magnet in the standard 6.5 mm hole, unless set (`SLOT_NECKS`: from what just holds a
 /// magnet 0.5 mm smaller than the hole, to what it can still be pushed past).
 pub(crate) const SLOT_NECK: f64 = 0.7;
-pub(crate) const SLOT_NECKS: (f64, f64) = (0.55, 1.2);
+pub(crate) const SLOT_NECKS: (f64, f64) = (0.55, 1.8);
+/// The narrow place is this long (mm): a slicer rounds a mere corner off, by 0.16 mm in all at the
+/// 5.8 mm of a test print, which left nothing to feel.
+const NECK_LAND: f64 = 0.8;
+/// How much bigger than the magnet its hole is taken to be, for where the narrow place goes.
+const MAGNET_ROOM: f64 = 0.5;
+/// The seated magnet's play along the slot (mm).
+const SEAT_PLAY: f64 = 0.15;
+/// How long the way into the narrow place is for each mm it narrows on a side.
+const NECK_LEAD: f64 = 1.6;
 /// The groove through the skin under a slot, from behind the magnet to the way in: a small
 /// screwdriver or an awl goes in behind the magnet and pulls it out along the slot.
 const GROOVE: f64 = 2.5;
@@ -1067,16 +1076,20 @@ pub(crate) fn slot_commands(out: &mut Vec<Value>, target: &str, name: &str, cell
     let d = std::f64::consts::FRAC_1_SQRT_2;
     let spots: Vec<_> = magnet_spots(cell, grid_origin).into_iter()
         .map(|(at, [sx, sy])| (at, if diagonal { [sx * d, sy * d] } else { [sx, 0.0] })).collect();
-    // the narrow place: just past the seat's middle, so the magnet has hardly any play
-    let (at, wide) = (0.35 * r, 0.7 * r);
+    // the narrow place: where the magnet, at the back of its seat, has hardly any play left. The
+    // narrower, the further out, or it would reach into the magnet
     let neck = r - narrow / 2.0;
     let way = if diagonal { r - SLOT_SLIM } else { r };
+    let m = r - MAGNET_ROOM / 2.0;
+    let at = (m * m - neck * neck).sqrt() - MAGNET_ROOM / 2.0 + SEAT_PLAY;
+    let land = at + NECK_LAND;
+    let wide = land + NECK_LEAD * (way - neck);
     let end = open.unwrap_or(dia);
     // round the seat's far side, from above the neck to below it
     let a = (at / r).acos();
     // without a cut to open into it ends in the way in, which is a little wider: walls that
     // coincide make the kernel's cut fail
-    let rest = vec![[at, -neck], [wide, -way], [end, -way], [end, way], [wide, way], [at, neck]];
+    let rest = vec![[at, -neck], [land, -neck], [wide, -way], [end, -way], [end, way], [wide, way], [land, neck], [at, neck]];
     sketch(out, z, name, outlines(&spots, &Outline { mid: 0.0, r, a, rest }));
     out.push(extrude(name, depth, Op::Cut(target), None, "positive"));
     if open.is_none() {
