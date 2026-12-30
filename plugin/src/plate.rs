@@ -610,8 +610,8 @@ pub fn first_cell(out: &mut Vec<Value>, p: &Piece) {
         // open to the cut in the middle of the pocket, which leaves this pad round the seat
         let pad = crate::geometry::skeleton_pad(true, p.magnet[0], p.screws);
         // In a foot the slots run diagonally: only towards its corners is there room behind the
-        // magnet for the groove. Beside a thumbscrew they open into its hole.
-        let open = if p.feet && p.thumbscrews {
+        // magnet for the groove. A diagonal slot beside a thumbscrew opens into its hole.
+        let open = if (p.feet || connectors) && p.thumbscrews {
             Some(SLOT_TO_SCREW)
         } else {
             p.skeleton.then(|| if connectors { WINDOW_SLOT } else if p.feet { pad * std::f64::consts::SQRT_2 + 0.5 } else { pad + 0.5 })

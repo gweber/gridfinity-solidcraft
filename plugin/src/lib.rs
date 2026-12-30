@@ -720,9 +720,6 @@ fn get_joining(p: &Map<String, Value>, open: bool, skeleton: bool, seat: Seat) -
         return Err("Thumbscrews hold on to the middle of the floor, which a skeletonized bottom cuts away: choose Bottom \"Solid\", or turn them off".into());
     }
     if connectors && seat == Seat::Slots {
-        if thumbscrews {
-            return Err(format!("Slots, butterfly connectors and thumbscrews don't fit in one floor: choose Magnets go in \"{}\", or turn one of the others off", seat_name(Seat::PressIn)));
-        }
         if get_magnet(p)?[0] > MAX_SLOT_BESIDE_CONNECTORS {
             return Err(format!("Beside butterfly connectors a slot has room for a magnet hole up to {MAX_SLOT_BESIDE_CONNECTORS} mm across: make it smaller, or choose Magnets go in \"{}\"", seat_name(Seat::PressIn)));
         }
@@ -2839,12 +2836,17 @@ mod tests {
         assert!(!parse_drawer(&json!({"connectors": true})).unwrap().dovetails);
         for bad in [json!({"connectors": true, "bottom": "Open (frame only)"}), json!({"thumbscrews": true, "bottom": "Skeletonized (less plastic)", "holes_magnet": true}),
                     json!({"connectors": true, "grid": "21 mm (half)"}),
-                    json!({"connectors": true, "holes_magnet": true, "magnet_style": "Slots", "magnet_diameter": 7}),
-                    json!({"connectors": true, "thumbscrews": true, "holes_magnet": true, "magnet_style": "Slots"})] {
+                    json!({"connectors": true, "holes_magnet": true, "magnet_style": "Slots", "magnet_diameter": 7})] {
             assert!(parse_baseplate(&bad).is_err(), "{bad}");
             assert!(parse_drawer(&bad).is_err(), "{bad}");
         }
-        assert!(parse_baseplate(&json!({"connectors": true, "thumbscrews": true, "holes_magnet": true, "magnet_style": "Press in"})).is_ok());
+        for style in ["Press in", "Slots"] {
+            let p = json!({"connectors": true, "thumbscrews": true, "holes_magnet": true, "magnet_style": style});
+            assert!(parse_baseplate(&p).is_ok() && parse_drawer(&p).is_ok(), "{style}");
+        }
+        // all three: the magnets go in through the screw's hole, not beside it
+        let c = plan("baseplate", &json!({"connectors": true, "thumbscrews": true, "holes_magnet": true, "magnet_style": "Slots"})).unwrap().1;
+        assert!(!c.iter().any(|c| c["params"]["name"].as_str().is_some_and(|n| n.ends_with("ways in"))));
         for bad in [json!({"inside": "Eco (thin walls, hollow feet)"}), json!({"grid": "21 mm (half)"}), json!({"feet": HALF_FEET})] {
             let mut p = bad.clone();
             p["thumbscrews"] = json!(true);

@@ -30,6 +30,7 @@ Compared with [the original](https://github.com/tharje/gridfinity-solidcraft) 1.
 | 1.9.0 | Updates come from this repository; needs SolidCraft 0.76.0 or newer |
 | unreleased | **Slot narrowing**: you set how tight a slot is just before the magnet's seat, and the narrow place is a straight stretch 0.8 mm long instead of a sharp corner |
 | unreleased | **Stackable baseplates**: a baseplate with a bin's feet, that sits on a bin and takes smaller bins on top |
+| unreleased | Slots, butterfly connectors and thumbscrews go together in one solid plate |
 | unreleased | In plates the groove behind a slot is longer, so 1.75 mm filament or a small screwdriver pushes the magnet out |
 
 "Unreleased" changes are in the source but not in a release yet: [build](#build) the package to try them.
@@ -330,11 +331,13 @@ Where the ideas and sizes come from is in [NOTICE](NOTICE).
   | Magnets go in | Solid | Skeletonized | Butterfly connectors | Thumbscrews (solid only) | Connectors and thumbscrews |
   |---|---|---|---|---|---|
   | Holes | yes | yes | yes | yes | yes |
-  | Slots | yes | yes | yes, holes up to 6.6 mm | yes | no |
+  | Slots | yes | yes | yes, holes up to 6.6 mm | yes | yes, holes up to 6.6 mm |
   | Press in from below | yes | yes | yes | yes | yes |
 
   A stackable plate takes the same, but for butterfly connectors. An open plate has no floor for any of these. Between a slot and a connector's pocket the wall is 0.76 mm
-  with the 6.5 mm hole, and between a slot and a thumbscrew's countersink 2.3 mm. Both combinations
+  with the 6.5 mm hole, and between a slot and a thumbscrew's countersink 2.3 mm. With connectors
+  and thumbscrews together the slots run diagonally into the screw's hole, and the magnets go in through that, before the
+  screw; about half of the countersink is left for the screw's head to rest on. These combinations
   were checked in the model (one closed body, room for the magnet to go in and for filament to push it
   out), not in a print.
 - **Half feet** (`feet`: "Half (place it in half steps)", 42 mm grid): four 21 mm feet under every cell
