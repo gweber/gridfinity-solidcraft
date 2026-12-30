@@ -11,6 +11,24 @@ connectors between plates, bins screwed to the plate, half feet under whole bins
 holder pockets of your own size. Everything new is off by default: without it you get the parts the
 original makes.
 
+## Changes in this fork
+Compared with [the original](https://github.com/tharje/gridfinity-solidcraft) 1.8.0:
+
+| Since | Change |
+|---|---|
+| 1.9.0 | **Magnets without glue**: slots with a groove to get the magnets out again (bins and plates), side slots (bins) and press-in holes from below (plates) |
+| 1.9.0 | **Butterfly connectors** that lock plates, or the pieces of a drawer, side by side |
+| 1.9.0 | **Thumbscrews** that hold bins from under the plate |
+| 1.9.0 | **Half feet** under whole bins, to place them in half steps |
+| 1.9.0 | **Wall openings** in a bin's walls |
+| 1.9.0 | **Holder pockets of your own size**, round, rectangular or hexagonal |
+| 1.9.0 | Updates come from this repository; needs SolidCraft 0.76.0 or newer |
+| unreleased | **Slot narrowing**: you set how tight a slot is just before the magnet's seat, and the narrow place is a straight stretch 0.8 mm long instead of a sharp corner |
+| unreleased | In plates the groove behind a slot is longer, so 1.75 mm filament or a small screwdriver pushes the magnet out |
+
+"Unreleased" changes are in the source but not in a release yet: [build](#build) the package to try them.
+Where the ideas and sizes come from is in [NOTICE](NOTICE).
+
 ![Bins on a baseplate: an L-shaped bin with label text, a two-compartment bin, an eco bin and a bin with its stackable lid](docs/images/workshop-cover.png)
 
 | Underside: feet with magnet and screw holes | 4×3 baseplate with magnet holes |
@@ -259,7 +277,9 @@ original makes.
   in bins the magnet goes in from below, beside its seat. Slots make a plate 0.4 mm thicker. The fits
   follow `magnet_diameter`: 6.5 mm suits 6 mm magnets. `slot_neck` sets how much narrower than the hole
   a slot is at its narrow place (0.7 mm: 5.8 mm for a 6 mm magnet): more if magnets slip out, less if
-  they are too hard to push in. Not yet printed: try a 1 x 1 part first.
+  they are too hard to push in. A 1 x 1 plate with a sharp-cornered narrow place of 5.8 mm was printed, and
+  the magnet was far too loose: the corner came out wider than drawn. The straight narrow place
+  that replaces it has not been confirmed in a print, and the default may still change: try a 1 x 1 part first.
 - **Butterfly connectors** (`connectors`, baseplates and drawer baseplates): pockets through the floor
   in the middle of every outer cell side, for wedges that lock plates side by side, and one wedge to
   print as often as you need. They go in from below, under the plates' edges, so lay them
@@ -278,6 +298,18 @@ original makes.
   | A bin with threads and side slots, and its thumbscrew | Half feet under a 2 x 1 bin |
   |---|---|
   | ![Thumbscrew bin](docs/images/bin-thumbscrews-bottom.png) | ![Half feet](docs/images/bin-half-feet-bottom.png) |
+- **What goes together** in a baseplate's floor (42 mm cells or more):
+
+  | Magnets go in | Solid | Skeletonized | Butterfly connectors | Thumbscrews (solid only) | Connectors and thumbscrews |
+  |---|---|---|---|---|---|
+  | Holes | yes | yes | yes | yes | yes |
+  | Slots | yes | yes | yes, holes up to 6.6 mm | yes | no |
+  | Press in from below | yes | yes | yes | yes | yes |
+
+  An open plate has no floor for any of these. Between a slot and a connector's pocket the wall is 0.76 mm
+  with the 6.5 mm hole, and between a slot and a thumbscrew's countersink 2.3 mm. Both combinations
+  were checked in the model (one closed body, room for the magnet to go in and for filament to push it
+  out), not in a print.
 - **Half feet** (`feet`: "Half (place it in half steps)", 42 mm grid): four 21 mm feet under every cell
   instead of one, so a bin of any size can also stand half a cell further along or back. Its magnets
   only meet the plate's in whole steps. Magnets in plain Holes only; not with cells left out or
@@ -406,7 +438,7 @@ original makes.
 
 Dimensions follow the Gridfinity spec as implemented in gridfinity-rebuilt-openscad
 ([research/SPEC.md](research/SPEC.md)). Every shape was checked by exporting STL from SolidCraft and
-measuring its cross-sections. Not yet printed: please report how it fits.
+measuring its cross-sections. Hardly printed yet: please report how it fits.
 
 > Status: 1.9.0, a fork of 1.8.0; its updates come from this repository. It has the original's plugin
 > id, so installing it replaces the original, and the parts that one made stay editable. Needs
@@ -415,16 +447,26 @@ measuring its cross-sections. Not yet printed: please report how it fits.
 > SolidCraft's plugin runtime is itself experimental, so other versions may refuse the package.
 
 ## Install
-Download `gridfinity-1.9.0.zip` from the [latest release](../../releases/latest), then in SolidCraft:
-**Plugins › Install plugin…** (or **Preferences › Plugins**) and pick the zip. From a script:
+1. Download `gridfinity-1.9.0.zip` from this fork's [latest release](../../releases/latest). Don't unpack it.
+2. In SolidCraft choose **Plugins › Install plugin…** (or **Preferences › Plugins**) and pick the zip.
+3. Restart SolidCraft, so the Gridfinity workspace shows up.
+4. Open a design, choose **Plugins › Gridfinity › Gridfinity baseplate…**, set **Width** and **Depth** to 1
+   and press **Create base plate**. Print this one first, with the magnets you want to use.
+
+**Updating**, also from the original plugin: install the newer zip the same way and restart SolidCraft.
+The plugin id is the same, so it takes the older one's place, and parts made before stay editable.
+
+From a script (`"replace": true` updates an installed version):
 
 ```json
-{"commands": [{"command": "plugin.install", "params": {"path": "gridfinity-1.9.0.zip"}}]}
+{"commands": [{"command": "plugin.install", "params": {"path": "gridfinity-1.9.0.zip", "replace": true}}]}
 ```
 
-Add `"replace": true` to update an installed version. You can also unpack the zip into
+You can also unpack the zip into
 `~/.local/share/solidcraft/plugins/` (Linux), `%LOCALAPPDATA%/SolidCraft/plugins` (Windows) or
 `~/Library/Application Support/SolidCraft/plugins` (macOS).
+
+To install what is not released yet, [build the package](#build) and pick that zip instead.
 
 ## Use it in SolidCraft
 Press **Bin**, **Base plate**, **Drawer plate** or **Edit bin** in the Plugins part of the Model ribbon
@@ -559,7 +601,16 @@ them (SolidCraft's kernel can't taper profiles that touch).
 ## Build
 `./build.sh` runs the tests, builds the `wasm32-unknown-unknown` module, wraps it as a component with
 `wasm-tools component new` and zips the package into `package/`. Needs Rust with the
-`wasm32-unknown-unknown` target and [wasm-tools](https://github.com/bytecodealliance/wasm-tools).
+`wasm32-unknown-unknown` target, [wasm-tools](https://github.com/bytecodealliance/wasm-tools) and Python 3:
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install wasm-tools
+./build.sh
+```
+
+The script looks for `cargo` and `wasm-tools` in `~/.cargo/bin`. The zip ends up in `package/`, named after the version in
+`package/gridfinity/plugin.json`; install it as [above](#install).
 
 `package/gridfinity/tests/` holds test cases for SolidCraft 0.46.2 and later. `solidcraft-cli plugin test package/gridfinity` runs each one on the real host and checks the body count and volume. The tests are left out of the zip.
 
