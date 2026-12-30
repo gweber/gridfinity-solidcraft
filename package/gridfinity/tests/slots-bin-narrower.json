@@ -4,7 +4,7 @@
     "width": 2,
     "depth": 1,
     "height": 3,
-    "slot_neck": 1.0,
+    "slot_neck": 1.5,
     "holes_magnet": true,
     "magnet_style": "Slots (snap in, no glue)"
   },
@@ -12,7 +12,7 @@
     "model": {
       "body_count": 1,
       "total": {
-        "volume_mm3": 22201.256
+        "volume_mm3": 22223.617
       }
     },
     "tolerance": 0.0001

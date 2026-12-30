@@ -1395,8 +1395,18 @@ pub fn stored_item(entry: &str, params: &Value, folder: Option<&Value>, features
     if let Some(o) = p.as_object_mut() {
         o.remove("floor");
     }
+    // written down, so that a later default doesn't change the part when it is edited
+    fill_slot_neck(&mut p, geometry::SLOT_NECK);
     json!({"entry": entry, "params": p, "folder": folder.cloned().unwrap_or(Value::Null),
            "features": features, "parameters": names})
+}
+
+/// Sets how narrow a part's magnet slots are, if it has slots and doesn't say.
+fn fill_slot_neck(p: &mut Value, neck: f64) {
+    let slots = p.get("magnet_style").and_then(Value::as_str).is_some_and(|s| s.trim().to_ascii_lowercase().starts_with("slots"));
+    if slots && p.get("slot_neck").is_none_or(Value::is_null) {
+        p["slot_neck"] = json!(neck);
+    }
 }
 
 /// The stored part a picked body belongs to: the body itself, or one of its parts (the bodies
@@ -1413,6 +1423,7 @@ pub fn find_item<'a>(items: &'a Value, picked: &str) -> Option<(&'a str, &'a Val
 /// `list` is `parameters.list`'s `parameters`.
 pub fn with_current_values(params: &Value, names: &Value, list: &[Value]) -> Value {
     let mut p = params.clone();
+    fill_slot_neck(&mut p, geometry::SLOT_NECK_1_9);
     let current = |plan_name: &str| names.get(plan_name).and_then(|n| n.as_str())
         .and_then(|n| list.iter().find(|q| q["name"].as_str() == Some(n)));
     if let Some(v) = current("Height_units").and_then(|q| q["value"].as_f64()) {
@@ -2775,10 +2786,10 @@ mod tests {
     fn slot_narrowing() {
         let with = |more: Value| { let mut p = json!({"width": 1, "depth": 1, "holes_magnet": true, "magnet_style": seat_name(Seat::Slots)}); p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone()); p };
         for e in ["bin", "baseplate", "drawer"] {
-            // 0.7 mm as before when it isn't given
+            // 0.9 mm when it isn't given
             let commands = |p: Value| plan(e, &p).unwrap().1;
-            assert_eq!(commands(with(json!({}))), commands(with(json!({"slot_neck": 0.7}))));
-            assert_ne!(commands(with(json!({}))), commands(with(json!({"slot_neck": 0.9}))));
+            assert_eq!(commands(with(json!({}))), commands(with(json!({"slot_neck": 0.9}))));
+            assert_ne!(commands(with(json!({}))), commands(with(json!({"slot_neck": 1.1}))));
             for bad in [0.3, 2.0] {
                 assert!(plan(e, &with(json!({"slot_neck": bad}))).unwrap_err().contains("slot_neck"));
             }
@@ -2801,7 +2812,7 @@ mod tests {
             let i = c.iter().position(|c| c["command"] == "sketch.create" && c["params"]["name"].as_str().unwrap().ends_with("grooves")).unwrap();
             8.0 - c[i + 1]["params"]["through"][0].as_f64().unwrap()
         };
-        // behind a 6 mm magnet at the back of its seat: a plate's takes 1.75 mm filament, and stays
+        // behind a 6 mm magnet at the back of its seat: a plate's takes a pin, and stays
         // well inside the cell; a bin's foot has no room for that
         assert!((back("baseplate") - (3.25 + 2.1)).abs() < 1e-9);
         assert!((back("bin") - (3.25 + 0.8)).abs() < 1e-9);
@@ -2809,6 +2820,12 @@ mod tests {
         let p = with(json!({"slot_neck": 0.9}));
         let neck = |e: Value| parse_bin(&apply_edits(&p, &e)).unwrap().slot_neck;
         assert_eq!((neck(edit_fields(&p).unwrap()), neck(edit_keep_fields()), neck(json!({"slot_neck": 0.8}))), (0.9, 0.9, 0.8));
+        // a bin stored before the setting was there keeps the 0.7 mm it has; a new one stores its own
+        let none = std::collections::HashMap::new();
+        assert_eq!(with_current_values(&with(json!({})), &json!({}), &[])["slot_neck"], 0.7);
+        assert_eq!(stored_item("bin", &with(json!({})), None, &[], &none)["params"]["slot_neck"], 0.9);
+        assert_eq!(stored_item("bin", &with(json!({"slot_neck": 1.2})), None, &[], &none)["params"]["slot_neck"], 1.2);
+        assert!(stored_item("bin", &json!({"width": 1}), None, &[], &none)["params"].get("slot_neck").is_none());
     }
 
     #[test]

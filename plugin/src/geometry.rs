@@ -981,10 +981,12 @@ pub(crate) fn block_holes(b: Block, grid_origin: [f64; 2], dia: f64) -> Vec<Valu
 /// What closes a magnet slot on the side of the bin or plate it holds to (mm): thin, since the
 /// magnets pull through it, but two printed layers.
 pub(crate) const SLOT_SKIN: f64 = 0.4;
-/// The slot narrows by this much just before the magnet's seat, so it snaps in and stays: 5.8 mm
+/// The slot narrows by this much just before the magnet's seat, so it snaps in and stays: 5.6 mm
 /// for a 6 mm magnet in the standard 6.5 mm hole, unless set (`SLOT_NECKS`: from what just holds a
 /// magnet 0.5 mm smaller than the hole, to what it can still be pushed past).
-pub(crate) const SLOT_NECK: f64 = 0.7;
+pub(crate) const SLOT_NECK: f64 = 0.9;
+/// What 1.9.0 made, where a stored part doesn't say how narrow its slots are.
+pub(crate) const SLOT_NECK_1_9: f64 = 0.7;
 pub(crate) const SLOT_NECKS: (f64, f64) = (0.55, 1.8);
 /// The narrow place is this long (mm): a slicer rounds a mere corner off, by 0.16 mm in all at the
 /// 5.8 mm of a test print, which left nothing to feel.
@@ -1001,7 +1003,7 @@ const GROOVE: f64 = 2.5;
 /// How far past the seat the groove reaches, so there is room behind the magnet.
 /// A bin's foot has room for no more.
 const GROOVE_BEHIND: f64 = 0.8;
-/// In a plate a piece of 1.75 mm filament goes in there, to push the magnet out along the slot.
+/// In a plate a hex key goes in there, to push the magnet out along the slot.
 pub(crate) const GROOVE_BEHIND_PLATE: f64 = 2.1;
 /// How much wider than the hole the way in from below is (mm).
 const SLOT_ENTRY: f64 = 0.3;

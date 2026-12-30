@@ -28,12 +28,12 @@ Compared with [the original](https://github.com/tharje/gridfinity-solidcraft) 1.
 | 1.9.0 | **Wall openings** in a bin's walls |
 | 1.9.0 | **Holder pockets of your own size**, round, rectangular or hexagonal |
 | 1.9.0 | Updates come from this repository; needs SolidCraft 0.76.0 or newer |
-| unreleased | **Slot narrowing**: you set how tight a slot is just before the magnet's seat, and the narrow place is a straight stretch 0.8 mm long instead of a sharp corner |
-| unreleased | **Stackable baseplates**: a baseplate with a bin's feet, that sits on a bin and takes smaller bins on top |
-| unreleased | Slots, butterfly connectors and thumbscrews go together in one solid plate |
-| unreleased | In plates the groove behind a slot is longer, so 1.75 mm filament or a small screwdriver pushes the magnet out |
+| 1.10.0 | **Slot narrowing**: you set how tight a slot is just before the magnet's seat, and the narrow place is a straight stretch 0.8 mm long instead of a sharp corner, 5.6 mm wide for a 6 mm magnet instead of 5.8 mm |
+| 1.10.0 | **Stackable baseplates**: a baseplate with a bin's feet, that sits on a bin and takes smaller bins on top |
+| 1.10.0 | Slots, butterfly connectors and thumbscrews go together in one solid plate |
+| 1.10.0 | In plates the groove behind a slot is longer, so a 2 mm hex key pushes the magnet out |
 
-"Unreleased" changes are in the source but not in a release yet: [build](#build) the package to try them.
+1.10.0 is in the source but not published as a release yet: [build](#build) the package to use it.
 Where the ideas and sizes come from is in [NOTICE](NOTICE).
 
 ![Bins on a baseplate: an L-shaped bin with label text, a two-compartment bin, an eco bin and a bin with its stackable lid](docs/images/workshop-cover.png)
@@ -276,17 +276,18 @@ Where the ideas and sizes come from is in [NOTICE](NOTICE).
   | Magnets go in | Parts | How it holds | Good for |
   |---|---|---|---|
   | Holes (default) | all | glue | any size, half feet, with M3 screws |
-  | **Slots (snap in, no glue)** | all | slides in sideways past a narrow place, under a 0.4 mm skin; a groove from behind it lets a piece of 1.75 mm filament or a small screwdriver push it out again (in bins a toothpick) | the one to start with |
+  | **Slots (snap in, no glue)** | all | slides in sideways past a narrow place, under a 0.4 mm skin; a groove from behind it lets a 2 mm hex key push it out again (in bins, where it is shorter, something thinner) | the one to start with |
   | Side slots (from the outside, no glue) | bins | pushed in from the foot's side, 0.6 mm narrower than the hole diameter; a groove to push it out | bins one cell wide or deep: where two feet meet there is no room to get a magnet in |
   | Press in from below (no glue) | plates | a hole 0.4 mm narrower, with a corner for a blade; the bins pull the magnets further in | thin plates, and together with connectors and thumbscrews |
 
   In a skeletonized plate the slots open to the cut in the middle of the pocket; in a solid plate and
   in bins the magnet goes in from below, beside its seat. Slots make a plate 0.4 mm thicker. The fits
   follow `magnet_diameter`: 6.5 mm suits 6 mm magnets. `slot_neck` sets how much narrower than the hole
-  a slot is at its narrow place (0.7 mm: 5.8 mm for a 6 mm magnet): more if magnets slip out, less if
-  they are too hard to push in. A 1 x 1 plate with a sharp-cornered narrow place of 5.8 mm was printed, and
-  the magnet was far too loose: the corner came out wider than drawn. The straight narrow place
-  that replaces it has not been confirmed in a print, and the default may still change: try a 1 x 1 part first.
+  a slot is at its narrow place (0.9 mm: 5.6 mm for a 6 mm magnet): more if magnets slip out, less if
+  they are too hard to push in. Printed in PLA on a Bambu Lab A1 mini and tried with 6 x 2 mm magnets: at 5.6 mm a magnet goes in with a
+  finger and holds; at 5.4 mm it holds too, but is very hard to push in; at 5.2 mm and less it didn't go in.
+  A 2 mm hex key pushes the magnets out of a plate again (tried several times, at 5.4 mm); filament is too soft for it.
+  Printers and magnets differ, so try a 1 x 1 part first.
 - **Butterfly connectors** (`connectors`, baseplates and drawer baseplates): pockets through the floor
   in the middle of every outer cell side, for wedges that lock plates side by side, and one wedge to
   print as often as you need. They go in from below, under the plates' edges, so lay them
@@ -314,12 +315,14 @@ Where the ideas and sizes come from is in [NOTICE](NOTICE).
   feet down without supports.
 
   Solid or skeletonized, with any of the magnets, M3 screw holes or thumbscrews. Slots run
-  diagonally here, because only towards a foot's corners is there room for the groove that lets filament
+  diagonally here, because only towards a foot's corners is there room for the groove that lets a hex key
   push the magnet out. Together with thumbscrews the magnets go in through the screw's hole. Magnet holes can be up to
   7 mm across with slots and 6.6 mm with press-in holes. A thumbscrew's head ends up inside the foot, so the plate
   still sits flat on the bin below. Not with an open bottom, cells under 42 mm, filler, cells left out,
   or butterfly connectors: between two such plates there is only the feet's slope, and a connector would lie where
-  the stacking lips below are. Checked in the model against a 2 x 2 bin below and a 1 x 1 bin on top, not in a print.
+  the stacking lips below are. It can also
+  bridge several bins side by side. Checked in the model against a 2 x 2 bin below and a 1 x 1 bin on top, and as a 4 x 4 plate on two 2 x 2
+  and four 1 x 2 bins, not in a print.
 
   | On a 2 x 2 bin, with a 1 x 1 bin on it | From below, with slots |
   |---|---|
@@ -338,7 +341,7 @@ Where the ideas and sizes come from is in [NOTICE](NOTICE).
   with the 6.5 mm hole, and between a slot and a thumbscrew's countersink 2.3 mm. With connectors
   and thumbscrews together the slots run diagonally into the screw's hole, and the magnets go in through that, before the
   screw; about half of the countersink is left for the screw's head to rest on. These combinations
-  were checked in the model (one closed body, room for the magnet to go in and for filament to push it
+  were checked in the model (one closed body, room for the magnet to go in and for a pin to push it
   out), not in a print.
 - **Half feet** (`feet`: "Half (place it in half steps)", 42 mm grid): four 21 mm feet under every cell
   instead of one, so a bin of any size can also stand half a cell further along or back. Its magnets
@@ -470,7 +473,7 @@ Dimensions follow the Gridfinity spec as implemented in gridfinity-rebuilt-opens
 ([research/SPEC.md](research/SPEC.md)). Every shape was checked by exporting STL from SolidCraft and
 measuring its cross-sections. Hardly printed yet: please report how it fits.
 
-> Status: 1.9.0, a fork of 1.8.0; its updates come from this repository. It has the original's plugin
+> Status: 1.10.0 in the source, 1.9.0 as the latest release; a fork of 1.8.0; its updates come from this repository. It has the original's plugin
 > id, so installing it replaces the original, and the parts that one made stay editable. Needs
 > SolidCraft 0.76.0 or newer (tested with SolidCraft 0.76.0 through `solidcraft-cli plugin test`, and with the 0.76.0 desktop build on macOS from the command line; the forms have not been clicked through there).
 > For an older SolidCraft use [the original's releases](https://github.com/tharje/gridfinity-solidcraft/releases).
@@ -617,7 +620,7 @@ run an entry with that hash ([examples/](examples/)).
 
 | Entry | Parameters (default) |
 |---|---|
-| `bin` | `grid` "42 mm (full)" / "21 mm (half)" / "Custom (sizes below)", `custom_size_x`, `custom_size_y` 15–100 mm (42, Custom only), `width` up to 504 mm and 24 cells (1), `depth` (1), `half_width`, `half_depth` (false; a half cell more on the 42 mm grid), `height` 2–20 whole units (3), `height_decimals` (false; true takes the height from `height_exact` instead), `height_exact` 2–20 units with decimals (3.5), `feet` "Whole" / "Half (place it in half steps)", `inside` "Hollow" / "Eco (thin walls, hollow feet)" / "Solid (for custom cutouts)", `dividers_x` 0–10 (0), `dividers_y` 0–10 (0), `holes_magnet` (false), `magnet_style` "Holes" / "Slots (snap in, no glue)" / "Side slots (from the outside, no glue)", `magnet_diameter` 3.5–8 mm (6.5), `magnet_depth` 1–4 mm (2.4), `slot_neck` 0.55–1.8 mm (0.7, Slots only), `holes_screw` (false), `thumbscrews` (false), `inside_scoop` "None" / "Auto" / "Custom" (None), `inside_scoop_radius` 1–40 mm (10, Custom only), `inside_label_tab` "None" / "For sticker" / "Printed text" (None; `true` and `false` from before still work in saved bins), `inside_label_tab_width` 5–30 mm (12, with a tab only), `inside_label_text` (labels separated by `;`), `inside_label_text_size` 0–20 mm (0: fit), `inside_label_text_height` 0.1–3 mm (0.4), `inside_label_text_style` "Raised" / "Flush (inlaid)" / "Engraved (cut into the tab)" / "Outline (one layer, multicolour)", `inside_label_text_font` (installed font, empty: built-in), `inside_fill_height` mm (0: to the top; solid bins, from 6 mm to 1 mm under the inside top), `inside_wall` 0.4–5 mm (0: standard), `filler_left`, `filler_right`, `filler_front`, `filler_back` 0–200 mm (0), `joint_origins` (false), `placement` "Free spot" / "At the position", `position_x`, `position_y` mm (0, the corner of the bin with its filler), `stacking_lip` (true), `stacking_lip_notches` (false), `lid` "None" / "Flat" / "Stackable" (None; needs the stacking lip), `lid_fit` 0–0.5 mm (0.15), `clearance` 0.05–0.5 mm (0.25), `title` (body name; empty: automatic, with the real size) |
+| `bin` | `grid` "42 mm (full)" / "21 mm (half)" / "Custom (sizes below)", `custom_size_x`, `custom_size_y` 15–100 mm (42, Custom only), `width` up to 504 mm and 24 cells (1), `depth` (1), `half_width`, `half_depth` (false; a half cell more on the 42 mm grid), `height` 2–20 whole units (3), `height_decimals` (false; true takes the height from `height_exact` instead), `height_exact` 2–20 units with decimals (3.5), `feet` "Whole" / "Half (place it in half steps)", `inside` "Hollow" / "Eco (thin walls, hollow feet)" / "Solid (for custom cutouts)", `dividers_x` 0–10 (0), `dividers_y` 0–10 (0), `holes_magnet` (false), `magnet_style` "Holes" / "Slots (snap in, no glue)" / "Side slots (from the outside, no glue)", `magnet_diameter` 3.5–8 mm (6.5), `magnet_depth` 1–4 mm (2.4), `slot_neck` 0.55–1.8 mm (0.9, Slots only), `holes_screw` (false), `thumbscrews` (false), `inside_scoop` "None" / "Auto" / "Custom" (None), `inside_scoop_radius` 1–40 mm (10, Custom only), `inside_label_tab` "None" / "For sticker" / "Printed text" (None; `true` and `false` from before still work in saved bins), `inside_label_tab_width` 5–30 mm (12, with a tab only), `inside_label_text` (labels separated by `;`), `inside_label_text_size` 0–20 mm (0: fit), `inside_label_text_height` 0.1–3 mm (0.4), `inside_label_text_style` "Raised" / "Flush (inlaid)" / "Engraved (cut into the tab)" / "Outline (one layer, multicolour)", `inside_label_text_font` (installed font, empty: built-in), `inside_fill_height` mm (0: to the top; solid bins, from 6 mm to 1 mm under the inside top), `inside_wall` 0.4–5 mm (0: standard), `filler_left`, `filler_right`, `filler_front`, `filler_back` 0–200 mm (0), `joint_origins` (false), `placement` "Free spot" / "At the position", `position_x`, `position_y` mm (0, the corner of the bin with its filler), `stacking_lip` (true), `stacking_lip_notches` (false), `lid` "None" / "Flat" / "Stackable" (None; needs the stacking lip), `lid_fit` 0–0.5 mm (0.15), `clearance` 0.05–0.5 mm (0.25), `title` (body name; empty: automatic, with the real size) |
 | `baseplate` | `grid`, `custom_size_x`, `custom_size_y`, `width` (3), `depth` (3), `underside` "Flat" / "Stackable (feet, sits on a bin)" (Flat), `bottom` "Solid" / "Skeletonized (less plastic)" / "Open (frame only)", `holes_magnet` (false, solid or skeletonized only), `magnet_diameter`, `magnet_depth`, `slot_neck` (as on `bin`), `magnet_style` "Holes" / "Slots (snap in, no glue)" / "Press in from below (no glue)", `holes_screw` (false, solid or skeletonized only), `connectors` (false), `thumbscrews` (false, solid only), `filler_left`, `filler_right`, `filler_front`, `filler_back` 0–200 mm (0), `leftover` "Half cells" / "Solid", `leave_out` ("", cells as column-row, e.g. "1-3, 4-1"), `joint_origins` (false), `placement` "Free spot" / "At the position", `position_x`, `position_y` mm (0, the corner of the plate with its filler), `title` |
 | `edit` | `bin` (one picked body: `[{"type": "body", "name": "<bin's name>"}]`), and what to change: `cells_x` (width), `cells_y` (depth), `height` (0: keep; `width` and `depth` work too), `dividers_x`, `dividers_y` (-1: keep), `inside_scoop` ("Keep" / "None" / "Auto" / "Custom"), `inside_scoop_radius` mm (0: keep; Custom only), `inside_label_tab_width` mm (0: keep; not with Label tab "None"), `inside` ("Keep" or as on `bin`), `holes_magnet`, `magnet_style`, `magnet_diameter`, `magnet_depth`, `slot_neck` mm (0: keep), `holes_screw`, `thumbscrews`, `feet`, `stacking_lip`, `stacking_lip_notches`, `inside_label_tab` ("Keep" / "None" / "For sticker" / "Printed text"), `inside_label_text` (empty: keep, `-`: none; new text on a tab For sticker makes it Printed text; the text fields show with Keep and Printed text), `inside_label_text_style` ("Keep" or as on `bin`), `inside_label_text_size` mm (-1: keep), `inside_label_text_height` mm (0: keep), `inside_label_text_font` (empty: keep, `-`: built-in) |
 | `drawer` | `drawer_width`, `drawer_depth` 15–1000 mm (300), `printer_x`, `printer_y` 50–1000 mm (256), `grid`, `custom_size_x`, `custom_size_y`, `bottom`, `holes_magnet`, `magnet_style`, `magnet_diameter`, `magnet_depth`, `slot_neck`, `holes_screw`, `connectors`, `thumbscrews`, `filler_x` "Even (both sides)" / "Left" / "Right", `filler_y` "Even (both sides)" / "Front" / "Back", `leftover` "Half cells" / "Solid", `piece` (0: all), `leave_out` ("", cells across the drawer as column-row), `position_x`, `position_y` mm (0), `dovetails` (true; not with `connectors`), `dovetail_fit` 0.05–0.3 mm (0.15), `joint_origins` (false), `title`, `layout_sheet` (true), `floor` (SolidCraft 0.44+: one picked face, e.g. `[{"type": "face", "body": "Drawer", "index": 10}]`; sets the size and position) |

@@ -4,7 +4,7 @@
     "width": 2,
     "depth": 1,
     "bottom": "Skeletonized (less plastic)",
-    "slot_neck": 1.0,
+    "slot_neck": 1.5,
     "holes_magnet": true,
     "magnet_style": "Slots (snap in, no glue)"
   },
@@ -12,7 +12,7 @@
     "model": {
       "body_count": 1,
       "total": {
-        "volume_mm3": 7579.42
+        "volume_mm3": 7601.781
       }
     },
     "tolerance": 0.0001
