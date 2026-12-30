@@ -1,0 +1,19 @@
+{
+  "entry": "baseplate",
+  "params": {
+    "underside": "Stackable (feet, sits on a bin)",
+    "width": 2,
+    "depth": 2,
+    "holes_screw": true,
+    "bottom": "Skeletonized (less plastic)"
+  },
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 13224.784
+      }
+    },
+    "tolerance": 0.0001
+  }
+}

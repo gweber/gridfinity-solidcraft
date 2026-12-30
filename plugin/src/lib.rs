@@ -599,6 +599,47 @@ fn get_bottom(p: &Map<String, Value>) -> Result<(bool, bool), String> {
     }
 }
 
+/// `underside`: whether a baseplate has a bin's feet.
+fn get_underside(p: &Map<String, Value>) -> Result<bool, String> {
+    match p.get("underside") {
+        None | Some(Value::Null) => Ok(false),
+        Some(Value::String(s)) if s.to_ascii_lowercase().starts_with("flat") => Ok(false),
+        Some(Value::String(s)) if s.to_ascii_lowercase().starts_with("stackable") => Ok(true),
+        _ => Err("Underside must be \"Flat\" or \"Stackable (feet, sits on a bin)\"".into()),
+    }
+}
+
+/// What doesn't go with feet under a plate.
+fn check_stackable(p: &Map<String, Value>, open: bool, connectors: bool, magnets: bool, seat: Seat) -> Result<(), String> {
+    let no = |what: &str| Err(format!("A stackable underside {what}, or choose Underside \"Flat\""));
+    if !whole_cells(p)? {
+        return no("needs cells of 42 mm or more: use the 42 mm grid");
+    }
+    if open {
+        return no("needs a floor: choose Bottom \"Solid\" or \"Skeletonized\"");
+    }
+    if connectors {
+        return no("has no room for butterfly connectors, which would lie where the bins' stacking lips are: turn them off");
+    }
+    for side in ["filler_left", "filler_right", "filler_front", "filler_back"] {
+        if get_mm(p, side, 0.0, 0.0, MAX_FILLER)? > 0.0 {
+            return no("is as big as a bin, so it takes no filler: set the filler to 0");
+        }
+    }
+    if p.get("leave_out").and_then(Value::as_str).is_some_and(|s| !matches!(s.trim(), "" | "-")) {
+        return no("goes on a rectangular bin: leave no cells out");
+    }
+    let most = match seat {
+        Seat::Slots => 7.0,
+        Seat::PressIn => 6.6,
+        _ => 8.0,
+    };
+    if magnets && get_magnet(p)?[0] > most {
+        return no(&format!("has room for magnet holes up to {most} mm across with Magnets go in \"{}\": make them smaller", seat_name(seat)));
+    }
+    Ok(())
+}
+
 /// A skeletonized bottom keeps pads round the holes: it needs holes, and four per pocket.
 fn check_skeleton(pitch: [f64; 2], magnets: bool, magnet_d: f64, screws: bool) -> Result<(), String> {
     if !magnets && !screws {
@@ -756,6 +797,10 @@ pub fn parse_baseplate(params: &Value) -> Result<BaseplateOptions, String> {
     if skeleton && !connectors {
         check_skeleton(pitch, magnets, get_magnet(p)?[0], screws)?;
     }
+    let feet = get_underside(p)?;
+    if feet {
+        check_stackable(p, open, connectors, magnets, seat)?;
+    }
     let half = grid_label(pitch);
     let frame = if open { " frame" } else if skeleton { " skeletonized" } else { "" };
     Ok(BaseplateOptions {
@@ -764,6 +809,7 @@ pub fn parse_baseplate(params: &Value) -> Result<BaseplateOptions, String> {
         pitch,
         open,
         skeleton,
+        feet,
         magnets,
         magnet: get_magnet(p)?,
         slot_neck: get_slot_neck(p)?,
@@ -779,7 +825,7 @@ pub fn parse_baseplate(params: &Value) -> Result<BaseplateOptions, String> {
         ],
         half_cells: get_leftover(p)?,
         origin: get_origin(p)?,
-        name: get_name(p, &format!("Gridfinity{half} baseplate{frame} {nx}x{ny}"))?,
+        name: get_name(p, &format!("Gridfinity{half} {}baseplate{frame} {nx}x{ny}", if feet { "stackable " } else { "" }))?,
         leave_out: get_leave_out(p, nx, ny, "plate")?,
     })
 }
@@ -2695,6 +2741,37 @@ mod tests {
         assert!(parse_bin(&apply_edits(&p, &json!({"magnet_style": seat_name(Seat::Holes)}))).unwrap().seat == Seat::Holes);
         // a skeletonized plate can be previewed
         assert!(plan("baseplate", &preview_params(&with(skeleton))).is_ok());
+    }
+
+    #[test]
+    fn stackable_plate() {
+        let up = "Stackable (feet, sits on a bin)";
+        // flat unless asked for, and the same plate then
+        let flat = parse_baseplate(&json!({"holes_magnet": true})).unwrap();
+        assert!(!flat.feet);
+        assert_eq!(parse_baseplate(&json!({"holes_magnet": true, "underside": "Flat"})).unwrap(), flat);
+        let o = parse_baseplate(&json!({"underside": up})).unwrap();
+        assert!(o.feet && o.name.starts_with("Gridfinity stackable baseplate"));
+        // the pockets' floor 3.9 mm up, and higher where magnet and screw holes need it
+        assert!((geometry::baseplate_piece(&o).h - 8.5).abs() < 1e-9);
+        assert!(geometry::baseplate_piece(&parse_baseplate(&json!({"underside": up, "holes_magnet": true, "holes_screw": true})).unwrap()).h > 9.0);
+        let slots = "Slots (snap in, no glue)";
+        for ok in [json!({"magnet_style": slots}), json!({"magnet_style": slots, "bottom": "Skeletonized (less plastic)"}),
+                   json!({"magnet_style": slots, "thumbscrews": true}), json!({"magnet_style": "Press in from below (no glue)", "thumbscrews": true})] {
+            let mut p = ok;
+            p["underside"] = json!(up);
+            p["holes_magnet"] = json!(true);
+            assert!(parse_baseplate(&p).is_ok(), "{p}");
+        }
+        for (p, why) in [(json!({"bottom": "Open (frame only)"}), "floor"), (json!({"connectors": true}), "butterfly"), (json!({"grid": "21 mm (half)"}), "42 mm"),
+                         (json!({"filler_left": 5}), "filler"), (json!({"leave_out": "1-1"}), "rectangular"),
+                         (json!({"holes_magnet": true, "magnet_style": slots, "magnet_diameter": 7.5}), "up to 7 mm")] {
+            let mut p = p;
+            p["underside"] = json!(up);
+            let e = parse_baseplate(&p).unwrap_err();
+            assert!(e.contains(why), "{e}");
+        }
+        assert!(parse_baseplate(&json!({"underside": "Up"})).is_err());
     }
 
     #[test]

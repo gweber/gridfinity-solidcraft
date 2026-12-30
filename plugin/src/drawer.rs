@@ -220,6 +220,7 @@ pub fn pieces(o: &DrawerOptions, pl: &DrawerPlan) -> Vec<Piece> {
                 h,
                 open: o.open,
                 skeleton: o.skeleton,
+                feet: false,
                 magnets,
                 magnet: o.magnet,
                 slot_neck: o.slot_neck,

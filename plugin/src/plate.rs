@@ -65,6 +65,21 @@ pub fn plate_height(open: bool, magnets: bool, screws: bool, magnet_depth: f64, 
     depth + if thick { floor.max(FLOOR_MIN - PLATE_RIM) } else { floor }
 }
 
+/// How high the pockets' floor is over the underside of a stackable plate's feet, at least (mm): the
+/// pocket goes down into the foot as far as leaves 1.2 mm between their 45° slopes.
+const STACK_FLOOR: f64 = 3.9;
+
+/// A stackable plate's height, at least, up to where its pockets' edges would meet. The plate itself
+/// stops `STACK_DROP` below that.
+pub fn stackable_height() -> f64 {
+    let (a, m, c) = PLATE_PROFILE;
+    STACK_FLOOR + a + m + c - PLATE_RIM
+}
+
+/// A stackable plate is as wide as a bin, 0.5 mm narrower than a flat plate, so its pockets' tops would
+/// cut through its edge: it stops this much lower, as a stackable lid does, where the wall is 0.4 mm.
+pub const STACK_DROP: f64 = crate::geometry::CLEARANCE - PLATE_RIM + crate::geometry::LID_GRID_WALL;
+
 /// The least floor with connectors or thumbscrews (mm).
 const FLOOR_MIN: f64 = 3.0;
 
@@ -122,6 +137,11 @@ pub(crate) fn connector(out: &mut Vec<Value>, name: &str, c: [f64; 2]) {
     sketch(out, 0.0, name, vec![polygon(&pts)]);
     out.push(extrude(name, CONNECTOR_H, Op::New(name), None, ""));
 }
+
+/// From the middle of a magnet's seat, 13 mm from the cell's middle both ways, to 7 mm from that
+/// middle: a slot that long has both corners of its end inside a thumbscrew's 16 mm hole, and the
+/// magnet goes in through that.
+const SLOT_TO_SCREW: f64 = 13.0 * std::f64::consts::SQRT_2 - 7.0;
 
 /// The hole for a thumbscrew in the middle of a cell and the countersink its head draws into, from
 /// below: the head ends up inside the floor, whatever the floor's thickness.
@@ -201,6 +221,8 @@ pub struct Piece {
     /// Skeletonized (as gridfinity-rebuilt's plates): under each pocket the floor is cut away in
     /// a cross, leaving a pad round each magnet and screw hole, to save filament.
     pub skeleton: bool,
+    /// A bin's foot under every cell, and a bin's outline: the plate sits on a bin.
+    pub feet: bool,
     /// Magnet holes and screw holes (in the same spots), and the corner of the grid they line
     /// up with.
     pub magnets: bool,
@@ -456,6 +478,20 @@ pub fn piece_commands_seeded(out: &mut Vec<Value>, p: &Piece, seeds: &mut Seeds)
         sketch(out, -0.5, &n("Left out"), shapes);
         out.push(extrude(&n("Left out"), h + 1.0, Op::Cut(b), None, ""));
     }
+    if p.feet {
+        trim_to_bin(out, p);
+    }
+}
+
+/// Cuts a stackable plate down to the outline of a bin as big: the feet are inside it already.
+fn trim_to_bin(out: &mut Vec<Value>, p: &Piece) {
+    let (b, name) = (&p.name, format!("{} Outline", p.name));
+    let Block { corner, nx, ny, pitch: [px, py] } = p.cells;
+    let whole = Block { corner, nx: 1, ny: 1, pitch: [px * nx as f64, py * ny as f64] };
+    let gap = 2.0 * crate::geometry::CLEARANCE;
+    sketch(out, -1.0, &name, block_rrects(whole, whole.pitch[0] - gap, whole.pitch[1] - gap, crate::geometry::FOOT_TOP_R));
+    out.push(extrude(&name, p.h + 2.0, Op::New(&name), None, "positive"));
+    out.push(cmd("solid.combine", json!({"target": b, "tools": [name], "operation": "intersect"})));
 }
 
 /// The corners the cuts leave in a piece: outer ones, to round off as the plate's own corners
@@ -544,9 +580,18 @@ pub fn first_cell(out: &mut Vec<Value>, p: &Piece) {
     let rim = PLATE_RIM;
     let h = p.h;
     let one = Block { corner, nx: 1, ny: 1, pitch: p.cells.pitch };
-    sketch(out, 0.0, &n("Cell"), vec![cmd("sketch.rectangle.two_point",
-        json!({"p0": [r4(corner[0]), r4(corner[1])], "p1": [r4(corner[0] + px), r4(corner[1] + py)]}))]);
-    out.push(extrude(&n("Cell"), h, Op::New(b), None, ""));
+    let (fa, fm, fc) = crate::geometry::FOOT;
+    let cell = vec![cmd("sketch.rectangle.two_point",
+        json!({"p0": [r4(corner[0]), r4(corner[1])], "p1": [r4(corner[0] + px), r4(corner[1] + py)]}))];
+    if p.feet {
+        crate::geometry::foot_commands(out, b, [&n("Foot3"), &n("Foot2"), &n("Foot1")], one, crate::geometry::CLEARANCE);
+        let foot = fa + fm + fc;
+        sketch(out, foot, &n("Cell"), cell);
+        out.push(extrude(&n("Cell"), h - STACK_DROP - foot, Op::Join(b), None, "positive"));
+    } else {
+        sketch(out, 0.0, &n("Cell"), cell);
+        out.push(extrude(&n("Cell"), h, Op::New(b), None, ""));
+    }
     // The spec's pockets meet at knife edges; the kernel can't taper profiles that
     // touch, so each pocket keeps a 0.05 mm rim and its 45° starts 0.05 lower.
     let (r_top, r_mid) = (PLATE_R - rim, PLATE_R - c);
@@ -563,9 +608,16 @@ pub fn first_cell(out: &mut Vec<Value>, p: &Piece) {
     let connectors = p.connectors.contains(&true);
     if p.magnets && p.seat == Seat::Slots {
         // open to the cut in the middle of the pocket, which leaves this pad round the seat
-        let open = p.skeleton.then(|| if connectors { WINDOW_SLOT } else { crate::geometry::skeleton_pad(true, p.magnet[0], p.screws) + 0.5 });
+        let pad = crate::geometry::skeleton_pad(true, p.magnet[0], p.screws);
+        // In a foot the slots run diagonally: only towards its corners is there room behind the
+        // magnet for the groove. Beside a thumbscrew they open into its hole.
+        let open = if p.feet && p.thumbscrews {
+            Some(SLOT_TO_SCREW)
+        } else {
+            p.skeleton.then(|| if connectors { WINDOW_SLOT } else if p.feet { pad * std::f64::consts::SQRT_2 + 0.5 } else { pad + 0.5 })
+        };
         let z = floor - crate::geometry::SLOT_SKIN - p.magnet[1];
-        crate::geometry::slot_commands(out, b, &n("Magnet slots"), one, p.grid_origin, p.magnet, z, open, connectors, p.slot_neck, crate::geometry::GROOVE_BEHIND_PLATE);
+        crate::geometry::slot_commands(out, b, &n("Magnet slots"), one, p.grid_origin, p.magnet, z, open, connectors || p.feet, p.slot_neck, crate::geometry::GROOVE_BEHIND_PLATE);
     } else if p.magnets && p.seat == Seat::PressIn {
         crate::geometry::press_commands(out, b, &n("Magnet holes"), one, p.grid_origin, p.magnet);
     } else if p.magnets && !half {
@@ -591,7 +643,8 @@ pub fn first_cell(out: &mut Vec<Value>, p: &Piece) {
     if p.skeleton && !connectors {
         let pad = crate::geometry::skeleton_pad(p.magnets, p.magnet[0], p.screws);
         if let Ok(arm) = crate::geometry::skeleton_arms(p.cells.pitch, pad) {
-            let inset = a + c + SKELETON_INSET;
+            // under a foot not as far out: that is narrower than the pocket
+            let inset = if p.feet { crate::geometry::CLEARANCE + fa + fc + FOOT_WALL } else { a + c + SKELETON_INSET };
             sketch(out, -0.5, &n("Skeleton"), crate::geometry::skeleton_items(centre, [px / 2.0 - inset, py / 2.0 - inset], arm));
             out.push(extrude(&n("Skeleton"), floor + 0.6, Op::Cut(b), None, "positive"));
         }
@@ -601,6 +654,8 @@ pub fn first_cell(out: &mut Vec<Value>, p: &Piece) {
 /// How far a skeletonized plate's cut stays inside the bottom of its pocket (mm), so the two
 /// don't share an edge.
 const SKELETON_INSET: f64 = 0.4;
+/// The least wall between a stackable plate's cross and the side of its foot (mm).
+const FOOT_WALL: f64 = 1.2;
 
 /// How many half cells `p` gets in its filler.
 pub fn half_cell_count(p: &Piece) -> u32 {
@@ -721,7 +776,7 @@ mod tests {
     #[test]
     fn corners_left_by_cells_left_out_are_rounded() {
         // kinghat's plate (#2): 3 x 3 without the back left, the middle and the front right cell
-        let o = BaseplateOptions { nx: 3, ny: 3, pitch: [PITCH; 2], open: false, skeleton: false, magnets: false, magnet: MAGNET, slot_neck: crate::geometry::SLOT_NECK, seat: Seat::Holes, connectors: false, thumbscrews: false, screws: false,
+        let o = BaseplateOptions { nx: 3, ny: 3, pitch: [PITCH; 2], open: false, skeleton: false, feet: false, magnets: false, magnet: MAGNET, slot_neck: crate::geometry::SLOT_NECK, seat: Seat::Holes, connectors: false, thumbscrews: false, screws: false,
             filler: [0.0; 4], half_cells: false, origin: [0.0, 0.0], name: "P".into(), leave_out: vec![[1, 3], [2, 2], [3, 1]] };
         let (mut outer, mut inner) = cut_corners(&baseplate_piece(&o));
         let key = |v: &([f64; 2], [f64; 2])| format!("{:?}", v);
@@ -742,7 +797,7 @@ mod tests {
     }
 
     fn plate(magnets: bool, screws: bool, pitch: f64) -> Vec<Value> {
-        let o = BaseplateOptions { nx: 2, ny: 3, pitch: [pitch; 2], open: false, skeleton: false, magnets, magnet: MAGNET, slot_neck: crate::geometry::SLOT_NECK, seat: Seat::Holes, connectors: false, thumbscrews: false, screws, filler: [0.0; 4],
+        let o = BaseplateOptions { nx: 2, ny: 3, pitch: [pitch; 2], open: false, skeleton: false, feet: false, magnets, magnet: MAGNET, slot_neck: crate::geometry::SLOT_NECK, seat: Seat::Holes, connectors: false, thumbscrews: false, screws, filler: [0.0; 4],
             half_cells: false, origin: [0.0, 0.0], name: "P".into(), leave_out: vec![] };
         let mut out = Vec::new();
         piece_commands(&mut out, &baseplate_piece(&o));

@@ -1,0 +1,19 @@
+{
+  "entry": "baseplate",
+  "params": {
+    "underside": "Stackable (feet, sits on a bin)",
+    "width": 1,
+    "depth": 1,
+    "holes_magnet": true,
+    "magnet_style": "Slots (snap in, no glue)"
+  },
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 5424.016
+      }
+    },
+    "tolerance": 0.0001
+  }
+}
