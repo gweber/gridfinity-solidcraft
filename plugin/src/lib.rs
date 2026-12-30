@@ -362,6 +362,7 @@ pub fn parse_bin(params: &Value) -> Result<BinOptions, String> {
         sized_units: units,
         magnets: get_b(p, &["holes_magnet", "magnets"], false)?,
         magnet: get_magnet(p)?,
+        slot_neck: get_slot_neck(p)?,
         seat: get_seat(p, Seat::SideSlots)?,
         thumbscrews: get_b(p, &["thumbscrews"], false)?,
         half_feet: match p.get("feet") {
@@ -698,6 +699,13 @@ fn get_magnet(p: &Map<String, Value>) -> Result<[f64; 2], String> {
     Ok([get_mm(p, "magnet_diameter", geometry::MAGNET[0], 3.5, 8.0)?, get_mm(p, "magnet_depth", geometry::MAGNET[1], 1.0, 4.0)?])
 }
 
+/// How much narrower than the magnet hole a slot is at its narrow place (mm): 0.7 unless set, as
+/// before it could be.
+fn get_slot_neck(p: &Map<String, Value>) -> Result<f64, String> {
+    let (low, high) = geometry::SLOT_NECKS;
+    get_mm(p, "slot_neck", geometry::SLOT_NECK, low, high)
+}
+
 /// The label tab: None, For sticker (no text; the back wall is made flush with the stacking lip)
 /// or Printed text. true and false (as before 1.5) are a tab with or without text, and none.
 /// Returns whether there is a tab, whether it is for a sticker, and whether one was chosen by name.
@@ -758,6 +766,7 @@ pub fn parse_baseplate(params: &Value) -> Result<BaseplateOptions, String> {
         skeleton,
         magnets,
         magnet: get_magnet(p)?,
+        slot_neck: get_slot_neck(p)?,
         seat,
         connectors,
         thumbscrews,
@@ -1053,6 +1062,7 @@ pub fn parse_drawer(params: &Value) -> Result<DrawerOptions, String> {
         skeleton,
         magnets,
         magnet: get_magnet(p)?,
+        slot_neck: get_slot_neck(p)?,
         seat,
         connectors,
         thumbscrews,
@@ -1455,7 +1465,7 @@ pub fn apply_edits(params: &Value, edits: &Value) -> Value {
             p[key] = json!(v);
         }
     }
-    for key in ["magnet_diameter", "magnet_depth", "holder_gap", "holder_size_x", "holder_size_y"] {
+    for key in ["magnet_diameter", "magnet_depth", "slot_neck", "holder_gap", "holder_size_x", "holder_size_y"] {
         if let Some(v) = edits.get(key).and_then(|v| v.as_f64()).filter(|&v| v > 0.0) {
             p[key] = json!(v);
         }
@@ -1534,7 +1544,7 @@ pub fn edit_keep_fields() -> Value {
            "inside_scoop": KEEP, "inside_scoop_radius": 0, "inside_label_tab": KEEP, "inside_label_tab_width": 0,
            "inside_label_text": "", "inside_label_text_style": KEEP, "inside_label_icon": KEEP, "inside_label_text_size": -1,
            "inside_label_text_height": 0, "inside_label_text_font": "", "holes_magnet": KEEP, "magnet_style": KEEP, "magnet_diameter": 0,
-           "magnet_depth": 0, "holes_screw": KEEP, "thumbscrews": KEEP, "feet": KEEP, "stacking_lip": KEEP, "stacking_lip_notches": KEEP,
+           "magnet_depth": 0, "slot_neck": 0, "holes_screw": KEEP, "thumbscrews": KEEP, "feet": KEEP, "stacking_lip": KEEP, "stacking_lip_notches": KEEP,
            "wall_pattern": KEEP, "wall_pattern_size": -1, "wall_openings": KEEP, "wall_openings_width": -1, "wall_openings_depth": -1,
            "holder": KEEP, "holder_size_x": 0, "holder_size_y": 0, "holder_depth": -1, "holder_gap": 0})
 }
@@ -1598,7 +1608,7 @@ pub fn edit_fields(params: &Value) -> Result<Value, String> {
         "inside_label_text_size": o.text_size, "inside_label_text_height": o.text_height,
         "inside_label_text_font": o.font,
         "holes_magnet": yes_no(o.magnets), "magnet_style": seat_name(o.seat), "thumbscrews": yes_no(o.thumbscrews),
-        "feet": if o.half_feet { HALF_FEET } else { WHOLE_FEET }, "magnet_diameter": o.magnet[0], "magnet_depth": o.magnet[1],
+        "feet": if o.half_feet { HALF_FEET } else { WHOLE_FEET }, "magnet_diameter": o.magnet[0], "magnet_depth": o.magnet[1], "slot_neck": o.slot_neck,
         "holes_screw": yes_no(o.screws), "stacking_lip": yes_no(o.lip),
         "stacking_lip_notches": yes_no(o.lip_notches),
         "wall_pattern": if o.honeycomb.is_some() { "Honeycomb" } else { "None" },
@@ -2685,6 +2695,34 @@ mod tests {
         assert!(parse_bin(&apply_edits(&p, &json!({"magnet_style": seat_name(Seat::Holes)}))).unwrap().seat == Seat::Holes);
         // a skeletonized plate can be previewed
         assert!(plan("baseplate", &preview_params(&with(skeleton))).is_ok());
+    }
+
+    #[test]
+    fn slot_narrowing() {
+        let with = |more: Value| { let mut p = json!({"width": 1, "depth": 1, "holes_magnet": true, "magnet_style": seat_name(Seat::Slots)}); p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone()); p };
+        for e in ["bin", "baseplate", "drawer"] {
+            // 0.7 mm as before when it isn't given
+            let commands = |p: Value| plan(e, &p).unwrap().1;
+            assert_eq!(commands(with(json!({}))), commands(with(json!({"slot_neck": 0.7}))));
+            assert_ne!(commands(with(json!({}))), commands(with(json!({"slot_neck": 0.9}))));
+            for bad in [0.3, 1.5] {
+                assert!(plan(e, &with(json!({"slot_neck": bad}))).unwrap_err().contains("slot_neck"));
+            }
+        }
+        // how far the groove reaches past the seat's middle, 8 mm in from the cell's edge
+        let back = |e: &str| {
+            let c = plan(e, &with(json!({"placement": "At the position"}))).unwrap().1;
+            let i = c.iter().position(|c| c["command"] == "sketch.create" && c["params"]["name"].as_str().unwrap().ends_with("grooves")).unwrap();
+            8.0 - c[i + 1]["params"]["through"][0].as_f64().unwrap()
+        };
+        // behind a 6 mm magnet at the back of its seat: a plate's takes 1.75 mm filament, and stays
+        // well inside the cell; a bin's foot has no room for that
+        assert!((back("baseplate") - (3.25 + 2.1)).abs() < 1e-9);
+        assert!((back("bin") - (3.25 + 0.8)).abs() < 1e-9);
+        // Edit bin keeps and changes it
+        let p = with(json!({"slot_neck": 0.9}));
+        let neck = |e: Value| parse_bin(&apply_edits(&p, &e)).unwrap().slot_neck;
+        assert_eq!((neck(edit_fields(&p).unwrap()), neck(edit_keep_fields()), neck(json!({"slot_neck": 0.8}))), (0.9, 0.9, 0.8));
     }
 
     #[test]

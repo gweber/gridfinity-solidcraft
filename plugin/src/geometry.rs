@@ -80,6 +80,8 @@ pub struct BinOptions {
     pub magnets: bool,
     /// Magnet hole diameter and depth (mm).
     pub magnet: [f64; 2],
+    /// How much narrower than the magnet hole a slot is at its narrow place (mm).
+    pub slot_neck: f64,
     /// How the magnets go in.
     pub seat: Seat,
     /// Thumbscrews hold the part from below, one in the middle of each cell (see THREAD_D).
@@ -693,6 +695,8 @@ pub struct BaseplateOptions {
     pub magnets: bool,
     /// Magnet hole diameter and depth (mm).
     pub magnet: [f64; 2],
+    /// How much narrower than the magnet hole a slot is at its narrow place (mm).
+    pub slot_neck: f64,
     /// How the magnets go in.
     pub seat: Seat,
     /// Thumbscrews hold the part from below, one in the middle of each cell (see THREAD_D).
@@ -976,13 +980,18 @@ pub(crate) fn block_holes(b: Block, grid_origin: [f64; 2], dia: f64) -> Vec<Valu
 /// magnets pull through it, but two printed layers.
 pub(crate) const SLOT_SKIN: f64 = 0.4;
 /// The slot narrows by this much just before the magnet's seat, so it snaps in and stays: 5.8 mm
-/// for a 6 mm magnet in the standard 6.5 mm hole.
-const SLOT_NECK: f64 = 0.7;
+/// for a 6 mm magnet in the standard 6.5 mm hole, unless set (`SLOT_NECKS`: from what just holds a
+/// magnet 0.5 mm smaller than the hole, to what it can still be pushed past).
+pub(crate) const SLOT_NECK: f64 = 0.7;
+pub(crate) const SLOT_NECKS: (f64, f64) = (0.55, 1.2);
 /// The groove through the skin under a slot, from behind the magnet to the way in: a small
 /// screwdriver or an awl goes in behind the magnet and pulls it out along the slot.
 const GROOVE: f64 = 2.5;
 /// How far past the seat the groove reaches, so there is room behind the magnet.
+/// A bin's foot has room for no more.
 const GROOVE_BEHIND: f64 = 0.8;
+/// In a plate a piece of 1.75 mm filament goes in there, to push the magnet out along the slot.
+pub(crate) const GROOVE_BEHIND_PLATE: f64 = 2.1;
 /// How much wider than the hole the way in from below is (mm).
 const SLOT_ENTRY: f64 = 0.3;
 /// A diagonal slot runs between two connector pockets: it is narrower on each side by this much,
@@ -1049,9 +1058,10 @@ fn groove(from: f64, to: f64) -> Outline {
 /// are, and a way to it from the middle of the cell (`diagonal`: straight at it, between the pockets
 /// for connectors, instead of along X). `open`: how far from the seat's middle a skeletonized
 /// plate's floor is cut away, which is where the magnets go in; otherwise they go in from below,
-/// beside the seat, and slide over what is left under it.
+/// beside the seat, and slide over what is left under it. `narrow`: how much narrower the narrow
+/// place is than the hole; `behind`: how far the groove reaches past the seat.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn slot_commands(out: &mut Vec<Value>, target: &str, name: &str, cell: Block, grid_origin: [f64; 2], magnet: [f64; 2], z: f64, open: Option<f64>, diagonal: bool) {
+pub(crate) fn slot_commands(out: &mut Vec<Value>, target: &str, name: &str, cell: Block, grid_origin: [f64; 2], magnet: [f64; 2], z: f64, open: Option<f64>, diagonal: bool, narrow: f64, behind: f64) {
     let [dia, depth] = magnet;
     let r = dia / 2.0;
     let d = std::f64::consts::FRAC_1_SQRT_2;
@@ -1059,7 +1069,7 @@ pub(crate) fn slot_commands(out: &mut Vec<Value>, target: &str, name: &str, cell
         .map(|(at, [sx, sy])| (at, if diagonal { [sx * d, sy * d] } else { [sx, 0.0] })).collect();
     // the narrow place: just past the seat's middle, so the magnet has hardly any play
     let (at, wide) = (0.35 * r, 0.7 * r);
-    let neck = r - SLOT_NECK / 2.0;
+    let neck = r - narrow / 2.0;
     let way = if diagonal { r - SLOT_SLIM } else { r };
     let end = open.unwrap_or(dia);
     // round the seat's far side, from above the neck to below it
@@ -1076,7 +1086,7 @@ pub(crate) fn slot_commands(out: &mut Vec<Value>, target: &str, name: &str, cell
     }
     let name = format!("{name} grooves");
     // it stops short of the slot's end, inside the way in or the cut
-    sketch(out, 0.0, &name, outlines(&spots, &groove(-(r + GROOVE_BEHIND), end - if open.is_some() { 0.2 } else { 1.0 })));
+    sketch(out, 0.0, &name, outlines(&spots, &groove(-(r + behind), end - if open.is_some() { 0.2 } else { 1.0 })));
     out.push(extrude(&name, z + depth, Op::Cut(target), None, "positive"));
 }
 
@@ -1476,7 +1486,7 @@ pub fn bin_commands(o: &BinOptions) -> Vec<Value> {
         let same_holes = px != HALF_PITCH && py != HALF_PITCH;
         let holes = |out: &mut Vec<Value>, target: &str, blk: Block| {
             if o.magnets && o.seat == Seat::Slots {
-                slot_commands(out, target, &named("Magnet slots", k), blk, grid, o.magnet, SLOT_SKIN, None, false);
+                slot_commands(out, target, &named("Magnet slots", k), blk, grid, o.magnet, SLOT_SKIN, None, false, o.slot_neck, GROOVE_BEHIND);
             } else if o.magnets && o.seat == Seat::SideSlots {
                 side_slot_commands(out, target, &named("Magnet slots", k), blk, grid, o.magnet);
             } else if o.magnets {
@@ -1870,6 +1880,7 @@ pub fn baseplate_piece(o: &BaseplateOptions) -> crate::plate::Piece {
         skeleton: o.skeleton,
         magnets,
         magnet: o.magnet,
+        slot_neck: o.slot_neck,
         seat: o.seat,
         // none where filler moves the plate's edge off the grid: the next plate would not line up
         connectors: o.filler.map(|f| o.connectors && f == 0.0),
@@ -1957,7 +1968,7 @@ mod tests {
     use super::*;
 
     fn bin(nx: u32, ny: u32, units: u32) -> BinOptions {
-        BinOptions { nx, ny, pitch: [PITCH; 2], units: units as f64, sized_units: units as f64, magnets: true, magnet: MAGNET, seat: Seat::Holes, thumbscrews: false, half_feet: false, screws: false, div_x: 1, div_y: 0, lip: true, lip_notches: false, solid: false, eco: false, fill: 0.0, scoop: 0.0, scoop_auto: false, label: false, label_w: LABEL_W, sticker: false,
+        BinOptions { nx, ny, pitch: [PITCH; 2], units: units as f64, sized_units: units as f64, magnets: true, magnet: MAGNET, slot_neck: crate::geometry::SLOT_NECK, seat: Seat::Holes, thumbscrews: false, half_feet: false, screws: false, div_x: 1, div_y: 0, lip: true, lip_notches: false, solid: false, eco: false, fill: 0.0, scoop: 0.0, scoop_auto: false, label: false, label_w: LABEL_W, sticker: false,
             label_text: vec![], text_size: 0.0, text_height: 0.4, flush: false, engraved: false, outline: false, icon: None, font: String::new(), filler: [0.0; 4], wall: 0.0,
                      origin: [0.0, 0.0], name: "Bin".into(), lid: Lid::None, lid_fit: LID_FIT, leave_out: vec![], comps: vec![], clearance: CLEARANCE, half: [false; 2],
                      honeycomb: None, cutout: None, holder: None, holder_depth: 0.0, holder_gap: crate::holders::GAP }
@@ -2244,7 +2255,7 @@ mod tests {
         assert_eq!(circles(&c), vec![(8.0, 12.5), (32.0, 12.5)]);
         // outside 39.5 x 24.5, feet the same at the top
         assert!(c.iter().any(|v| v["command"] == "sketch.rectangle.rounded" && v["params"]["p1"] == json!([39.75, 24.75])));
-        let p = BaseplateOptions { nx: 1, ny: 1, pitch: [40.0, 25.0], open: false, skeleton: false, magnets: true, magnet: MAGNET, seat: Seat::Holes, connectors: false, thumbscrews: false, screws: false, filler: [0.0; 4], half_cells: false, origin: [0.0, 0.0], name: "Plate".into(), leave_out: vec![] };
+        let p = BaseplateOptions { nx: 1, ny: 1, pitch: [40.0, 25.0], open: false, skeleton: false, magnets: true, magnet: MAGNET, slot_neck: crate::geometry::SLOT_NECK, seat: Seat::Holes, connectors: false, thumbscrews: false, screws: false, filler: [0.0; 4], half_cells: false, origin: [0.0, 0.0], name: "Plate".into(), leave_out: vec![] };
         let pc = baseplate_commands(&p);
         let magnets = |c: &[Value]| -> Vec<Value> { c.iter().filter(|v| v["params"]["diameter"] == json!(MAGNET_D)).cloned().collect() };
         assert_eq!(circles(&magnets(&pc)), circles(&c));
@@ -2262,7 +2273,7 @@ mod tests {
         assert_eq!(skeleton_arms([PITCH; 2], pad).unwrap(), [7.75, 7.75]);
         assert!(skeleton_arms([HALF_PITCH; 2], pad).is_err());
         assert!(skeleton_arms([30.0, 42.0], pad).is_err());
-        let o = BaseplateOptions { nx: 2, ny: 1, pitch: [PITCH; 2], open: false, skeleton: true, magnets: true, magnet: MAGNET, seat: Seat::Holes, connectors: false, thumbscrews: false, screws: false,
+        let o = BaseplateOptions { nx: 2, ny: 1, pitch: [PITCH; 2], open: false, skeleton: true, magnets: true, magnet: MAGNET, slot_neck: crate::geometry::SLOT_NECK, seat: Seat::Holes, connectors: false, thumbscrews: false, screws: false,
                                    filler: [0.0; 4], half_cells: false, origin: [0.0, 0.0], name: "P".into(), leave_out: vec![] };
         let c = baseplate_commands(&o);
         let cut: Vec<&Value> = c.iter().filter(|v| v["command"] == "sketch.create" && v["params"]["name"] == "P Skeleton").collect();
@@ -2276,7 +2287,7 @@ mod tests {
 
     #[test]
     fn baseplate_is_one_cell_repeated_with_rounded_corners() {
-        let c = baseplate_commands(&BaseplateOptions { nx: 3, ny: 2, pitch: [PITCH; 2], open: false, skeleton: false, magnets: false, magnet: MAGNET, seat: Seat::Holes, connectors: false, thumbscrews: false, screws: false, filler: [0.0; 4], half_cells: false, origin: [0.0, 0.0], name: "Plate".into(), leave_out: vec![] });
+        let c = baseplate_commands(&BaseplateOptions { nx: 3, ny: 2, pitch: [PITCH; 2], open: false, skeleton: false, magnets: false, magnet: MAGNET, slot_neck: crate::geometry::SLOT_NECK, seat: Seat::Holes, connectors: false, thumbscrews: false, screws: false, filler: [0.0; 4], half_cells: false, origin: [0.0, 0.0], name: "Plate".into(), leave_out: vec![] });
         let pockets = c.iter().filter(|v| v["command"] == "sketch.rectangle.rounded" && v["params"]["radius"] == json!(3.95)).count();
         assert_eq!(pockets, 1);
         // a row of 3, then 2 rows
@@ -2299,7 +2310,7 @@ mod tests {
         o.div_x = 10;
         o.div_y = 10;
         assert!(bin_commands(&o).len() < 100);
-        let p = BaseplateOptions { nx: 24, ny: 24, pitch: [HALF_PITCH; 2], open: false, skeleton: false, magnets: true, magnet: MAGNET, seat: Seat::Holes, connectors: false, thumbscrews: false, screws: false, filler: [0.0; 4], half_cells: false, origin: [0.0, 0.0], name: "P".into(), leave_out: vec![] };
+        let p = BaseplateOptions { nx: 24, ny: 24, pitch: [HALF_PITCH; 2], open: false, skeleton: false, magnets: true, magnet: MAGNET, slot_neck: crate::geometry::SLOT_NECK, seat: Seat::Holes, connectors: false, thumbscrews: false, screws: false, filler: [0.0; 4], half_cells: false, origin: [0.0, 0.0], name: "P".into(), leave_out: vec![] };
         assert!(baseplate_commands(&p).len() < 100);
     }
 }
