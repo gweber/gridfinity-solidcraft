@@ -892,13 +892,32 @@ pub fn skeleton_arms(pitch: [f64; 2], pad: f64) -> Result<[f64; 2], String> {
 }
 
 /// The cross cut out under a pocket centred at `c`, `half` its half-size (the pocket's bottom)
-/// and `arm` its arms' half-widths: a closed line with its outer corners rounded.
-pub(crate) fn skeleton_items(c: [f64; 2], half: [f64; 2], arm: [f64; 2]) -> Vec<Value> {
+/// and `arm` its arms' half-widths: a closed line with its outer corners rounded. `blunt` cuts the
+/// corners of the floor between the arms off, square to their diagonal and that far in (0: not).
+pub(crate) fn skeleton_items(c: [f64; 2], half: [f64; 2], arm: [f64; 2], blunt: f64) -> Vec<Value> {
     let ([a, b], [wx, wy]) = (half, arm);
-    let pts = [[a, -wy], [a, wy], [wx, wy], [wx, b], [-wx, b], [-wx, wy], [-a, wy], [-a, -wy], [-wx, -wy], [-wx, -b], [wx, -b], [wx, -wy]];
-    let pts: Vec<Value> = pts.iter().map(|[x, y]| json!([r4(c[0] + x), r4(c[1] + y)])).collect();
-    let id = |i: usize| if i == 0 { "l1.start".to_string() } else { format!("l{i}.end") };
-    let outer: Vec<String> = [0, 1, 3, 4, 6, 7, 9, 10].iter().map(|&i| id(i)).collect();
+    let along = blunt * std::f64::consts::SQRT_2;
+    let mut pts = Vec::new();
+    let mut outer = Vec::new();
+    // a quarter at a time, counterclockwise: the arm's end, then the corner between it and the next
+    for (sx, sy) in [(1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)] {
+        let mut quarter = vec![([a, wy], true)];
+        if blunt > 0.0 {
+            quarter.extend([([wx + along, wy], false), ([wx, wy + along], false)]);
+        } else {
+            quarter.push(([wx, wy], false));
+        }
+        quarter.push(([wx, b], true));
+        if sx * sy < 0.0 {
+            quarter.reverse();
+        }
+        for ([x, y], round) in quarter {
+            if round {
+                outer.push(if pts.is_empty() { "l1.start".to_string() } else { format!("l{}.end", pts.len()) });
+            }
+            pts.push(json!([r4(c[0] + sx * x), r4(c[1] + sy * y)]));
+        }
+    }
     vec![cmd("sketch.line", json!({"points": pts, "closed": true})),
          cmd("sketch.fillet", json!({"points": outer, "radius": SKELETON_R}))]
 }
@@ -1009,7 +1028,7 @@ pub(crate) const GROOVE_BEHIND_PLATE: f64 = 2.1;
 const SLOT_ENTRY: f64 = 0.3;
 /// A diagonal slot runs between two connector pockets: it is narrower on each side by this much,
 /// to leave them a wall.
-const SLOT_SLIM: f64 = 0.15;
+pub(crate) const SLOT_SLIM: f64 = 0.15;
 /// A side slot and a press-in hole hold the magnet by friction: their width is less than the
 /// hole's by this (5.9 and 6.1 mm for a 6 mm magnet in the standard 6.5 mm hole).
 const SIDE_TIGHT: f64 = 0.6;

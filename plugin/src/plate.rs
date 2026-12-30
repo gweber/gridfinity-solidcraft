@@ -616,7 +616,7 @@ pub fn first_cell(out: &mut Vec<Value>, p: &Piece) {
         } else {
             p.skeleton.then(|| if connectors { WINDOW_SLOT } else if p.feet { pad * std::f64::consts::SQRT_2 + 0.5 } else { pad + 0.5 })
         };
-        let z = floor - crate::geometry::SLOT_SKIN - p.magnet[1];
+        let z = floor - PLATE_SKIN - p.magnet[1];
         crate::geometry::slot_commands(out, b, &n("Magnet slots"), one, p.grid_origin, p.magnet, z, open, connectors || p.feet, p.slot_neck, crate::geometry::GROOVE_BEHIND_PLATE);
     } else if p.magnets && p.seat == Seat::PressIn {
         crate::geometry::press_commands(out, b, &n("Magnet holes"), one, p.grid_origin, p.magnet);
@@ -645,7 +645,14 @@ pub fn first_cell(out: &mut Vec<Value>, p: &Piece) {
         if let Ok(arm) = crate::geometry::skeleton_arms(p.cells.pitch, pad) {
             // under a foot not as far out: that is narrower than the pocket
             let inset = if p.feet { crate::geometry::CLEARANCE + fa + fc + FOOT_WALL } else { a + c + SKELETON_INSET };
-            sketch(out, -0.5, &n("Skeleton"), crate::geometry::skeleton_items(centre, [px / 2.0 - inset, py / 2.0 - inset], arm));
+            // A diagonal slot opens through the corner of its pad, whose tip would be left as a
+            // thin flap over the opening, held by nothing: cut off straight from side to side
+            let blunt = if p.feet && p.magnets && p.seat == Seat::Slots {
+                p.magnet[0] / 2.0 - crate::geometry::SLOT_SLIM + SLOT_SHOULDER
+            } else {
+                0.0
+            };
+            sketch(out, -0.5, &n("Skeleton"), crate::geometry::skeleton_items(centre, [px / 2.0 - inset, py / 2.0 - inset], arm, blunt));
             out.push(extrude(&n("Skeleton"), floor + 0.6, Op::Cut(b), None, "positive"));
         }
     }
@@ -654,6 +661,13 @@ pub fn first_cell(out: &mut Vec<Value>, p: &Piece) {
 /// How far a skeletonized plate's cut stays inside the bottom of its pocket (mm), so the two
 /// don't share an edge.
 const SKELETON_INSET: f64 = 0.4;
+/// What closes a slot at the top in a plate (mm). It is printed over the open slot, where two layers
+/// came out with gaps, so it is three; a bin's (`SLOT_SKIN`) lies on the print bed. The plate is no
+/// higher for it (`slot_depth`): the floor under the magnet is that much thinner.
+const PLATE_SKIN: f64 = 0.6;
+/// How much floor is left on each side of a slot's mouth where the pad's corner is cut off (mm), so
+/// the sides don't end in points either.
+const SLOT_SHOULDER: f64 = 0.6;
 /// The least wall between a stackable plate's cross and the side of its foot (mm).
 const FOOT_WALL: f64 = 1.2;
 

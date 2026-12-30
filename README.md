@@ -32,8 +32,9 @@ Compared with [the original](https://github.com/tharje/gridfinity-solidcraft) 1.
 | 1.10.0 | **Stackable baseplates**: a baseplate with a bin's feet, that sits on a bin and takes smaller bins on top |
 | 1.10.0 | Slots, butterfly connectors and thumbscrews go together in one solid plate |
 | 1.10.0 | In plates the groove behind a slot is longer, so a 2 mm hex key pushes the magnet out |
+| 1.10.1 | In plates the skin over a slot is 0.6 mm instead of 0.4 mm (the plate stays as high), and in a stackable skeletonized plate it ends straight across the opening instead of in a tip that hangs in the air |
 
-1.10.0 is in the source but not published as a release yet: [build](#build) the package to use it.
+1.10.1 is in the source but not published as a release yet: [build](#build) the package to use it.
 Where the ideas and sizes come from is in [NOTICE](NOTICE).
 
 ![Bins on a baseplate: an L-shaped bin with label text, a two-compartment bin, an eco bin and a bin with its stackable lid](docs/images/workshop-cover.png)
@@ -276,12 +277,13 @@ Where the ideas and sizes come from is in [NOTICE](NOTICE).
   | Magnets go in | Parts | How it holds | Good for |
   |---|---|---|---|
   | Holes (default) | all | glue | any size, half feet, with M3 screws |
-  | **Slots (snap in, no glue)** | all | slides in sideways past a narrow place, under a 0.4 mm skin; a groove from behind it lets a 2 mm hex key push it out again (in bins, where it is shorter, something thinner) | the one to start with |
+  | **Slots (snap in, no glue)** | all | slides in sideways past a narrow place, under a thin skin (0.6 mm in plates, 0.4 mm in bins); a groove from behind it lets a 2 mm hex key push it out again (in bins, where it is shorter, something thinner) | the one to start with |
   | Side slots (from the outside, no glue) | bins | pushed in from the foot's side, 0.6 mm narrower than the hole diameter; a groove to push it out | bins one cell wide or deep: where two feet meet there is no room to get a magnet in |
   | Press in from below (no glue) | plates | a hole 0.4 mm narrower, with a corner for a blade; the bins pull the magnets further in | thin plates, and together with connectors and thumbscrews |
 
   In a skeletonized plate the slots open to the cut in the middle of the pocket; in a solid plate and
-  in bins the magnet goes in from below, beside its seat. Slots make a plate 0.4 mm thicker. The fits
+  in bins the magnet goes in from below, beside its seat. Slots make a plate 0.4 mm thicker. In a plate
+  the skin over a slot is printed in the air from side to side, so it is three layers of 0.2 mm; the floor under the magnet is 0.45 mm (0.9 mm in a stackable plate). The fits
   follow `magnet_diameter`: 6.5 mm suits 6 mm magnets. `slot_neck` sets how much narrower than the hole
   a slot is at its narrow place (0.9 mm: 5.6 mm for a 6 mm magnet): more if magnets slip out, less if
   they are too hard to push in. Printed in PLA on a Bambu Lab A1 mini and tried with 6 x 2 mm magnets: at 5.6 mm a magnet goes in with a
@@ -473,7 +475,7 @@ Dimensions follow the Gridfinity spec as implemented in gridfinity-rebuilt-opens
 ([research/SPEC.md](research/SPEC.md)). Every shape was checked by exporting STL from SolidCraft and
 measuring its cross-sections. Hardly printed yet: please report how it fits.
 
-> Status: 1.10.0 in the source, 1.9.0 as the latest release; a fork of 1.8.0; its updates come from this repository. It has the original's plugin
+> Status: 1.10.1 in the source, 1.9.0 as the latest release; a fork of 1.8.0; its updates come from this repository. It has the original's plugin
 > id, so installing it replaces the original, and the parts that one made stay editable. Needs
 > SolidCraft 0.76.0 or newer (tested with SolidCraft 0.76.0 through `solidcraft-cli plugin test`, and with the 0.76.0 desktop build on macOS from the command line; the forms have not been clicked through there).
 > For an older SolidCraft use [the original's releases](https://github.com/tharje/gridfinity-solidcraft/releases).

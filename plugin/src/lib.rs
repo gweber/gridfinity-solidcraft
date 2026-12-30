@@ -2783,6 +2783,27 @@ mod tests {
     }
 
     #[test]
+    fn the_roof_over_a_plates_slots() {
+        let up = "Stackable (feet, sits on a bin)";
+        let with = |more: Value| { let mut p = json!({"width": 1, "depth": 1, "holes_magnet": true, "magnet_style": seat_name(Seat::Slots)}); p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone()); p };
+        let at = |e: &str, p: Value| -> f64 { plan(e, &p).unwrap().1.iter().find(|c| c["command"] == "sketch.create" && c["params"]["name"].as_str().is_some_and(|n| n.ends_with("Magnet slots"))).unwrap()["params"]["offset"].as_f64().unwrap() };
+        // 0.6 mm over a 2.4 mm slot, what is left goes under the magnet; a bin keeps 0.4 mm
+        assert!((at("baseplate", with(json!({}))) - 0.45).abs() < 1e-9);
+        assert!((at("baseplate", with(json!({"underside": up}))) - 0.9).abs() < 1e-9);
+        assert!((at("bin", with(json!({}))) - 0.4).abs() < 1e-9);
+        // a stackable plate's floor ends straight across a slot, wider than it, instead of in a tip
+        let cross = |p: Value| -> Vec<[f64; 2]> { plan("baseplate", &p).unwrap().1.iter().filter(|c| c["command"] == "sketch.line" && c["params"]["closed"] == true)
+            .filter_map(|c| serde_json::from_value::<Vec<[f64; 2]>>(c["params"]["points"].clone()).ok()).find(|v| v.len() >= 12).unwrap() };
+        let sk = |more: Value| { let mut p = with(more); p["bottom"] = json!("Skeletonized (less plastic)"); p };
+        assert_eq!(cross(sk(json!({}))).len(), 12);
+        assert_eq!(cross(sk(json!({"underside": up, "magnet_style": "Holes"}))).len(), 12);
+        let c = cross(sk(json!({"underside": up})));
+        assert_eq!(c.len(), 16);
+        let slanted: Vec<f64> = (0..16).map(|i| (c[i], c[(i + 1) % 16])).filter(|(a, b)| a[0] != b[0] && a[1] != b[1]).map(|(a, b)| (a[0] - b[0]).hypot(a[1] - b[1])).collect();
+        assert!(slanted.len() == 4 && slanted.iter().all(|w| (w - 7.4).abs() < 1e-3), "{slanted:?}");
+    }
+
+    #[test]
     fn slot_narrowing() {
         let with = |more: Value| { let mut p = json!({"width": 1, "depth": 1, "holes_magnet": true, "magnet_style": seat_name(Seat::Slots)}); p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone()); p };
         for e in ["bin", "baseplate", "drawer"] {
